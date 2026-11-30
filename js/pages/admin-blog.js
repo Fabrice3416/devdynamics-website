@@ -16,6 +16,7 @@ const ARTICLE_STATES = {
 };
 
 let currentArticle = null;   // article ouvert (null : nouveau)
+let articlesById = {};       // articles de la liste affichée
 let articleDirty = false;
 let blogProjectsLoaded = false;
 
@@ -62,6 +63,7 @@ async function loadArticles() {
 
   try {
     const { data } = await api.request('/blog/articles');
+    articlesById = Object.fromEntries(data.map(article => [article.id, article]));
     if (admin) updateBlogBadge(data.filter(article => article.state === 'submitted').length);
 
     if (data.length === 0) {
@@ -83,6 +85,7 @@ async function loadArticles() {
                 <div class="action-buttons">
                   <button class="btn btn-primary btn-sm" onclick="openArticle(${Number(article.id)})">${article.can_edit ? 'Ouvrir' : 'Lire'}</button>
                   ${article.visible ? `<a class="btn btn-secondary btn-sm" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>` : ''}
+                  ${admin || article.can_edit ? `<button class="btn btn-secondary btn-sm" onclick="deleteArticle(${Number(article.id)})">Supprimer</button>` : ''}
                 </div>
               </td>
             </tr>`).join('')}
@@ -245,8 +248,9 @@ function renderArticleActions(article) {
     }
     if (state === 'hidden') actions.push(button('Réafficher', "setArticleStatus('published')", true));
   }
-  if (article && (admin ? ['draft', 'returned', 'hidden'].includes(state) : editable)) {
-    actions.push(button('Supprimer', 'deleteArticle()'));
+  // L'admin supprime dans tous les états ; un rédacteur, ses brouillons seulement
+  if (article && (admin || editable)) {
+    actions.push(button('Supprimer', `deleteArticle(${Number(article.id)})`));
   }
   if (article && article.visible) {
     actions.push(`<a class="btn btn-secondary" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>`);
@@ -337,11 +341,19 @@ async function setArticleStatus(status, extra = {}) {
   }
 }
 
-async function deleteArticle() {
-  if (!confirm(`Supprimer définitivement « ${currentArticle.title} » ?`)) return;
+async function deleteArticle(id) {
+  const article = articlesById[id] || currentArticle;
+  // Un article en ligne mérite un avertissement : son lien, peut-être déjà
+  // partagé, mènera ensuite à « article introuvable ».
+  const online = ['published', 'scheduled'].includes(article.state);
+  const question = online
+    ? `Supprimer définitivement « ${article.title} » ? Il disparaît du site, et les liens déjà partagés mèneront à « article introuvable ». Pour le retirer sans le perdre, utilise plutôt « Masquer du site ».`
+    : `Supprimer définitivement « ${article.title} » ?`;
+  if (!confirm(question)) return;
   try {
-    await api.request(`/blog/articles/${currentArticle.id}`, { method: 'DELETE' });
+    await api.request(`/blog/articles/${id}`, { method: 'DELETE' });
     articleDirty = false;
+    showNotification('Article supprimé.', 'success');
     loadArticles();
   } catch (error) {
     alert(error.message || 'La suppression a échoué.');
