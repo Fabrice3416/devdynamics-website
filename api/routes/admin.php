@@ -4,6 +4,7 @@
  * GET    /api/admin/dashboard/stats - Dashboard statistics (admin)
  * GET    /api/admin/users - List all users (admin)
  * PUT    /api/admin/users/:id/role - Update user role (admin)
+ * PUT    /api/admin/users/:id/active - Desactiver ou reactiver un compte (admin)
  * DELETE /api/admin/users/:id - Delete user (admin)
  */
 
@@ -27,13 +28,14 @@ $router->get('\/admin/dashboard/stats', function($params) use ($db) {
         'forms_open' => admin_count($db, "SELECT COUNT(*) AS total FROM forms WHERE status = 'open'"),
         'responses_week' => admin_count($db, "SELECT COUNT(*) AS total FROM form_responses WHERE created_at >= NOW() - INTERVAL 7 DAY"),
         'projects_published' => admin_count($db, "SELECT COUNT(*) AS total FROM projects WHERE status = 'published'"),
+        'articles_submitted' => admin_count($db, "SELECT COUNT(*) AS total FROM blog_articles WHERE status = 'submitted'"),
     ]);
 }, ['adminMiddleware']);
 
 $router->get('\/admin/users', function($params) use ($db) {
     try {
         $users = $db->fetchAll(
-            "SELECT id, full_name, email, role, created_at FROM users ORDER BY created_at DESC"
+            "SELECT id, full_name, email, role, is_active, created_at FROM users ORDER BY role, full_name"
         );
 
         Response::success($users);
@@ -52,6 +54,11 @@ $router->put('\/admin/users/:id/role', function($params) use ($db) {
 
     if (!in_array($body['role'], ['admin', 'editor'])) {
         Response::error('Invalid role', 400);
+    }
+
+    // Un admin qui se retire son propre role perdrait l'acces a cet ecran
+    if ((int) getCurrentUser()['id'] === (int) $params['id']) {
+        Response::error('Tu ne peux pas changer ton propre rôle', 400);
     }
 
     try {
@@ -75,7 +82,29 @@ $router->put('\/admin/users/:id/role', function($params) use ($db) {
     }
 }, ['adminMiddleware']);
 
+// Un compte desactive ne se connecte plus ; ses articles publies restent en ligne
+$router->put('\/admin/users/:id/active', function($params) use ($db) {
+    $body = Router::getBody();
+    if (!array_key_exists('active', $body) || !is_bool($body['active'])) {
+        Response::error('Valeur attendue : active à true ou false', 400);
+    }
+    if ((int) getCurrentUser()['id'] === (int) $params['id']) {
+        Response::error('Tu ne peux pas désactiver ton propre compte', 400);
+    }
+    try {
+        $user = $db->fetchOne("SELECT id FROM users WHERE id = ? LIMIT 1", [$params['id']]);
+        if (!$user) {
+            Response::notFound('Compte introuvable');
+        }
+        $db->query("UPDATE users SET is_active = ? WHERE id = ?", [$body['active'] ? 1 : 0, $params['id']]);
+    } catch (Exception $e) {
+        Response::error('Modification impossible : ' . $e->getMessage(), 500);
+    }
+    Response::success(null, $body['active'] ? 'Compte réactivé' : 'Compte désactivé');
+}, ['adminMiddleware']);
+
 // Delete user (admin only)
+// Les articles du compte restent, sous le nom enregistre a leur creation.
 $router->delete('\/admin/users/:id', function($params) use ($db) {
     try {
         $currentUser = getCurrentUser();

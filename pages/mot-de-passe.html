@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Choisir un nouveau mot de passe pour l'administration DevDynamics.">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Mot de passe oublié | DevDynamics</title>
+  <link rel="icon" type="image/jpeg" href="../assets/images/new_icon_2.jpg">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="../css/site.css?v=18">
+  <link rel="stylesheet" href="../css/pages/admin.css?v=18">
+</head>
+<body class="admin-login-page">
+  <main class="login-box">
+    <div class="login-header">
+      <img class="logo-light" src="../assets/images/logo_6.png" alt="DevDynamics" width="457" height="73">
+      <img class="logo-dark" src="../assets/images/logo_6_white.png" alt="DevDynamics" width="184" height="31">
+      <h1 class="login-title" id="reset-title">Mot de passe oublié</h1>
+    </div>
+
+    <!-- Sans lien : on demande l'adresse, et un lien y est envoyé -->
+    <form id="forgot-form" class="login-form" hidden>
+      <p>Indique l'adresse e-mail de ton compte. Tu y recevras un lien pour choisir un nouveau mot de passe, valable une heure.</p>
+      <div class="form-group">
+        <label for="forgot-email">E-mail</label>
+        <input type="email" id="forgot-email" name="email" autocomplete="email" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Recevoir le lien</button>
+    </form>
+
+    <!-- Avec le lien reçu par e-mail : on choisit le nouveau mot de passe -->
+    <form id="reset-form" class="login-form" hidden>
+      <div class="form-group">
+        <label for="reset-password">Nouveau mot de passe (10 caractères au moins)</label>
+        <input type="password" id="reset-password" name="password" autocomplete="new-password" minlength="10" maxlength="72" required>
+      </div>
+      <div class="form-group">
+        <label for="reset-confirm">Le même, une seconde fois</label>
+        <input type="password" id="reset-confirm" name="confirm" autocomplete="new-password" minlength="10" maxlength="72" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Enregistrer le mot de passe</button>
+    </form>
+
+    <p class="form-status" id="reset-status" role="status" hidden></p>
+    <p class="login-footer"><a href="admin-login.html">Retour à la connexion</a></p>
+  </main>
+
+  <script src="../js/api.js?v=18"></script>
+  <script src="../js/pages/mot-de-passe.js?v=18"></script>
+</body>
+</html>

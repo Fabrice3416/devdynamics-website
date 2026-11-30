@@ -64,7 +64,11 @@ class Mailer {
         ];
     }
 
-    public static function send($subject, $body, $replyTo = null, $replyName = '') {
+    /**
+     * Sans destinataire, le courriel part a l'adresse de notification de
+     * l'admin (NOTIFY_EMAIL). Un redacteur recoit les siens a son adresse.
+     */
+    public static function send($subject, $body, $replyTo = null, $replyName = '', $to = null) {
         self::$lastError = null;
         $config = self::configuration();
 
@@ -88,7 +92,7 @@ class Mailer {
             $mail->CharSet = PHPMailer::CHARSET_UTF8;
 
             $mail->setFrom($config['username'], getenv('SMTP_FROM_NAME') ?: 'DevDynamics');
-            $mail->addAddress($config['to']);
+            $mail->addAddress($to ?: $config['to']);
             if ($replyTo) $mail->addReplyTo($replyTo, $replyName);
             $mail->Subject = $subject;
             $mail->isHTML(false);

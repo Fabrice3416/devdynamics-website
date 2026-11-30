@@ -2,7 +2,8 @@
 /**
  * Envoi d'images depuis l'administration
  *
- * POST /api/uploads - Enregistre une image, rend son chemin (admin)
+ * POST /api/uploads - Enregistre une image, rend son chemin (admin ou redacteur :
+ *                     les articles du blog ont leurs images)
  */
 
 const UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
@@ -48,4 +49,4 @@ $router->post('\/uploads', function($params) {
     }
 
     Response::success(['path' => 'uploads/' . $name], 'Image enregistrée', 201);
-}, ['adminMiddleware']);
+}, ['editorMiddleware']);

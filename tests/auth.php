@@ -270,20 +270,38 @@ check('mauvais mot de passe sur compte désactivé : 401, pas 403', $halt->getCo
 
 section('Rôles');
 
-function middlewareAvecRole($role) {
-    $token = JWT::encode(['id' => 1, 'email' => 'x@y.z', 'role' => $role]);
+/**
+ * Le middleware relit le compte en base a chaque requete : $compte est la
+ * ligne qu'il y trouve (null : compte supprime), $roleJeton le role ecrit
+ * dans le jeton.
+ */
+function middleware($fonction, $compte, $roleJeton = 'admin') {
+    $token = JWT::encode(['id' => 1, 'email' => 'x@y.z', 'role' => $roleJeton]);
     Router::$headers = ['Authorization' => 'Bearer ' . $token];
+    Database::$user = $compte;
     try {
-        editorMiddleware();
+        $fonction();
     } catch (AuthHalt $halt) {
         return $halt->getCode();
     }
     return 200;
 }
+function middlewareAvecRole($role) {
+    return middleware('editorMiddleware', compte(['role' => $role]), $role);
+}
 
 check('un admin passe editorMiddleware', middlewareAvecRole('admin'), 200);
 check('un editor passe editorMiddleware', middlewareAvecRole('editor'), 200);
 check('un ancien jeton student est refusé', middlewareAvecRole('student'), 403);
+check('un editor est refusé par adminMiddleware', middleware('adminMiddleware', compte(['role' => 'editor']), 'editor'), 403);
+
+// Le jeton vaut sept jours : la base doit l'emporter sur lui
+check('compte désactivé depuis la connexion : 401', middleware('editorMiddleware', compte(['role' => 'editor', 'is_active' => 0]), 'editor'), 401);
+check('compte supprimé depuis la connexion : 401', middleware('editorMiddleware', null, 'editor'), 401);
+check('rôle retiré depuis la connexion : le rôle de la base compte', middleware('adminMiddleware', compte(['role' => 'editor']), 'admin'), 403);
+middleware('editorMiddleware', compte(['role' => 'editor', 'full_name' => 'Rédactrice']), 'admin');
+check('le nom du compte est connu des routes', getCurrentUser()['full_name'] ?? null, 'Rédactrice');
+check('le rôle vient de la base', getCurrentUser()['role'] ?? null, 'editor');
 check('le rôle instructor n’existe plus', function_exists('instructorMiddleware'), false);
 check('editorMiddleware a remplacé instructorMiddleware', function_exists('editorMiddleware'), true);
 

@@ -89,7 +89,10 @@ foreach ([
 $routes = Router::getInstance()->routes;
 foreach ($routes as $route => $definition) {
     $public = in_array($route, ['get \/projects', 'get \/projects/:slug'], true);
-    $check($route . ($public ? ' public' : ' réservé aux admins'), $public ? $definition['mw'] === [] : $definition['mw'] === ['adminMiddleware']);
+    // Les redacteurs du blog envoient les images de leurs articles (CDC 18.3)
+    $editor = $route === 'post \/uploads';
+    $attendu = $public ? [] : ($editor ? ['editorMiddleware'] : ['adminMiddleware']);
+    $check($route . ($public ? ' public' : ($editor ? ' réservé aux comptes connectés' : ' réservé aux admins')), $definition['mw'] === $attendu);
 }
 $keys = array_keys($routes);
 $check('/projects/all passe avant /projects/:slug', array_search('get \/projects/all', $keys) < array_search('get \/projects/:slug', $keys));

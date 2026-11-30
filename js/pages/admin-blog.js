@@ -1,0 +1,501 @@
+// ============================================
+// ADMIN — DevDynamics Blog
+// Liste des articles, éditeur, soumission et validation (CDC 18.4 et 18.5).
+// Les droits sont contrôlés par l'API ; l'interface ne montre que les actions
+// permises, pour ne pas proposer un bouton qui échouerait.
+// ============================================
+
+const ARTICLE_TYPES = { actualite: 'Actualité', tutoriel: 'Tutoriel' };
+const ARTICLE_STATES = {
+  draft: ['Brouillon', 'secondary'],
+  submitted: ['À valider', 'warning'],
+  returned: ['Renvoyé', 'warning'],
+  scheduled: ['Programmé', 'primary'],
+  published: ['Publié', 'success'],
+  hidden: ['Masqué', 'secondary']
+};
+
+let currentArticle = null;   // article ouvert (null : nouveau)
+let articleDirty = false;
+let blogProjectsLoaded = false;
+
+function isBlogAdmin() {
+  const user = getStorage('user');
+  return Boolean(user) && user.role === 'admin';
+}
+
+function stateBadge(article) {
+  const [label, tone] = ARTICLE_STATES[article.state] || [article.state, 'secondary'];
+  return `<span class="badge badge-${tone}">${label}</span>`;
+}
+
+function updateBlogBadge(count) {
+  const badge = document.getElementById('blog-badge');
+  if (!badge || count === null || count === undefined) return;
+  badge.textContent = count;
+  badge.hidden = Number(count) === 0;
+}
+
+async function refreshBlogBadge() {
+  try {
+    const { data } = await api.request('/blog/articles');
+    updateBlogBadge(data.filter(article => article.state === 'submitted').length);
+  } catch (error) {
+    // Le badge n'est qu'un repère
+  }
+}
+
+// ---------- Liste ----------
+
+function showBlogList() {
+  document.getElementById('blog-edit-view').hidden = true;
+  document.getElementById('blog-list-view').hidden = false;
+  currentArticle = null;
+  articleDirty = false;
+}
+
+async function loadArticles() {
+  showBlogList();
+  const container = document.getElementById('blog-list');
+  container.textContent = 'Chargement…';
+  const admin = isBlogAdmin();
+
+  try {
+    const { data } = await api.request('/blog/articles');
+    if (admin) updateBlogBadge(data.filter(article => article.state === 'submitted').length);
+
+    if (data.length === 0) {
+      container.innerHTML = '<p style="padding:var(--spacing-md, 1rem);">Aucun article pour le moment. Commence par « Écrire un article ».</p>';
+      return;
+    }
+
+    container.innerHTML = `
+      <table class="table-stack">
+        <thead><tr><th>Titre</th><th>Type</th>${admin ? '<th>Auteur</th>' : ''}<th>État</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${data.map(article => `
+            <tr>
+              <td data-label="Titre">${escapeHtml(article.title)}</td>
+              <td data-label="Type">${ARTICLE_TYPES[article.type] || escapeHtml(article.type)}</td>
+              ${admin ? `<td data-label="Auteur">${escapeHtml(article.author_name)}</td>` : ''}
+              <td data-label="État">${stateBadge(article)}${article.publish_label && ['scheduled', 'published'].includes(article.state) ? `<br><small>${escapeHtml(article.publish_label)}</small>` : ''}</td>
+              <td>
+                <div class="action-buttons">
+                  <button class="btn btn-primary btn-sm" onclick="openArticle(${Number(article.id)})">${article.can_edit ? 'Ouvrir' : 'Lire'}</button>
+                  ${article.visible ? `<a class="btn btn-secondary btn-sm" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>` : ''}
+                </div>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  } catch (error) {
+    container.textContent = error.message || 'Lecture impossible. Recharge la page.';
+  }
+}
+
+// ---------- Édition ----------
+
+async function loadBlogProjects() {
+  if (blogProjectsLoaded) return;
+  try {
+    const { data } = await api.request('/projects');
+    const select = document.getElementById('article-project');
+    select.insertAdjacentHTML('beforeend', data.map(project =>
+      `<option value="${Number(project.id)}">${escapeHtml(project.name)}</option>`).join(''));
+    blogProjectsLoaded = true;
+  } catch (error) {
+    // Sans la liste, l'article se rattache simplement à aucun projet
+  }
+}
+
+function setCover(path) {
+  const form = document.getElementById('article-form');
+  form.elements.cover_url.value = path || '';
+  const preview = document.getElementById('article-cover-preview');
+  preview.hidden = !path;
+  if (path) preview.src = `../${path}`;
+  document.getElementById('article-cover-remove').hidden = !path || form.dataset.readonly === '1';
+  document.getElementById('article-cover-state').textContent = '';
+}
+
+function updateSummaryCount() {
+  const summary = document.getElementById('article-summary');
+  document.getElementById('article-summary-count').textContent = `(${summary.value.length} / 300)`;
+}
+
+function showWriteTab(write) {
+  document.getElementById('editor-write').hidden = !write;
+  document.getElementById('editor-preview').hidden = write;
+  document.getElementById('editor-tab-write').classList.toggle('is-active', write);
+  document.getElementById('editor-tab-preview').classList.toggle('is-active', !write);
+  document.getElementById('editor-tab-write').setAttribute('aria-selected', String(write));
+  document.getElementById('editor-tab-preview').setAttribute('aria-selected', String(!write));
+  if (!write) renderPreview();
+}
+
+async function renderPreview() {
+  const preview = document.getElementById('editor-preview');
+  const content = document.getElementById('article-content').value;
+  if (!content.trim()) {
+    preview.innerHTML = '<p>Rien à afficher pour le moment.</p>';
+    return;
+  }
+  preview.textContent = 'Préparation de l\'aperçu…';
+  try {
+    const { data } = await api.request('/blog/preview', { method: 'POST', body: JSON.stringify({ content }) });
+    // Le HTML vient du serveur, converti en mode sûr comme sur le site
+    preview.innerHTML = data.html;
+    document.getElementById('editor-reading').textContent = `${data.reading_minutes} min de lecture`;
+  } catch (error) {
+    preview.textContent = error.message || 'Aperçu impossible pour le moment.';
+  }
+}
+
+async function openArticle(id) {
+  if (articleDirty && !confirm('Des modifications ne sont pas enregistrées. Les abandonner ?')) return;
+
+  let article = null;
+  if (id) {
+    try {
+      article = (await api.request(`/blog/articles/${id}`)).data;
+    } catch (error) {
+      alert(error.message || "L'article ne peut pas être ouvert.");
+      return;
+    }
+  }
+  await loadBlogProjects();
+
+  currentArticle = article;
+  const form = document.getElementById('article-form');
+  form.reset();
+  const editable = !article || article.can_edit;
+  form.dataset.readonly = editable ? '0' : '1';
+
+  form.elements.title.value = article ? article.title : '';
+  form.elements.type.value = article ? article.type : 'actualite';
+  form.elements.project_id.value = article && article.project_id ? String(article.project_id) : '';
+  form.elements.summary.value = article ? article.summary : '';
+  form.elements.content.value = article ? article.content : '';
+  setCover(article ? article.cover_url : null);
+  updateSummaryCount();
+  document.getElementById('editor-reading').textContent = article ? `${article.reading_minutes} min de lecture` : '';
+
+  for (const element of form.elements) {
+    if (element.type !== 'hidden') element.disabled = !editable;
+  }
+  document.querySelector('#blog-edit-view .editor').toggleAttribute('data-readonly', !editable);
+
+  document.getElementById('blog-edit-state').innerHTML = article
+    ? `${stateBadge(article)} <span>${escapeHtml(article.author_name)}</span>${article.publish_label && ['scheduled', 'published', 'hidden'].includes(article.state) ? ` <span>${article.state === 'scheduled' ? 'paraîtra le' : 'publié le'} ${escapeHtml(article.publish_label)}</span>` : ''}`
+    : stateBadge({ state: 'draft' });
+
+  renderArticleNote(article);
+  renderArticleActions(article);
+  showWriteTab(editable);
+  articleDirty = false;
+
+  document.getElementById('blog-list-view').hidden = true;
+  document.getElementById('blog-edit-view').hidden = false;
+  window.scrollTo(0, 0);
+  if (editable) form.elements.title.focus();
+}
+
+function renderArticleNote(article) {
+  const note = document.getElementById('blog-edit-note');
+  const admin = isBlogAdmin();
+  let html = '';
+
+  if (article && article.state === 'returned' && article.review_note) {
+    html = `<strong>Remarque de l'admin</strong>${escapeHtml(article.review_note)}`;
+  } else if (article && !admin && article.state === 'submitted') {
+    html = "<strong>En attente de validation</strong>L'admin va relire l'article. Tu recevras un e-mail quand il sera publié ou renvoyé.";
+  } else if (article && !admin && ['published', 'scheduled', 'hidden'].includes(article.state)) {
+    html = "<strong>Article validé</strong>Il ne se modifie plus ici : pour une correction, écris à l'admin.";
+  } else if (article && admin && article.state === 'submitted') {
+    html = `<strong>Soumis par ${escapeHtml(article.author_name)}</strong>Relis-le, puis publie-le, programme-le ou renvoie-le avec une remarque.`;
+  }
+  note.innerHTML = html;
+  note.hidden = !html;
+}
+
+function renderArticleActions(article) {
+  const admin = isBlogAdmin();
+  const actions = [];
+  const editable = !article || article.can_edit;
+  const state = article ? article.state : 'draft';
+  const button = (label, handler, primary = false) =>
+    `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-secondary'}" onclick="${handler}">${label}</button>`;
+
+  if (editable) {
+    actions.push(button(['draft', 'returned'].includes(state) ? 'Enregistrer le brouillon' : 'Enregistrer les modifications', 'saveArticle()', !admin && !['draft', 'returned'].includes(state)));
+  }
+  if (!admin && editable && ['draft', 'returned'].includes(state)) {
+    actions.push(button("Soumettre à l'admin", 'submitArticle()', true));
+  }
+  if (admin) {
+    if (['draft', 'submitted', 'returned'].includes(state)) actions.push(button('Publier ou programmer', 'openPublish(false)', true));
+    if (state === 'submitted') actions.push(button('Renvoyer avec une remarque', 'openReturn()'));
+    if (state === 'scheduled') {
+      actions.push(button('Changer la date', 'openPublish(true)', true));
+      actions.push(button('Annuler la programmation', "setArticleStatus('draft')"));
+    }
+    if (state === 'published') {
+      actions.push(button('Masquer du site', "setArticleStatus('hidden')"));
+      actions.push(button('Dépublier', "setArticleStatus('draft')"));
+    }
+    if (state === 'hidden') actions.push(button('Réafficher', "setArticleStatus('published')", true));
+  }
+  if (article && (admin ? ['draft', 'returned', 'hidden'].includes(state) : editable)) {
+    actions.push(button('Supprimer', 'deleteArticle()'));
+  }
+  if (article && article.visible) {
+    actions.push(`<a class="btn btn-secondary" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>`);
+  }
+  document.getElementById('article-actions').innerHTML = actions.join('');
+}
+
+/** Enregistre le formulaire. Rend l'identifiant de l'article, ou null. */
+async function saveArticle(quiet = false) {
+  const form = document.getElementById('article-form');
+  if (form.dataset.readonly === '1') return currentArticle ? currentArticle.id : null;
+  if (!form.reportValidity()) return null;
+
+  const data = Object.fromEntries(new FormData(form).entries());
+  try {
+    if (currentArticle) {
+      await api.request(`/blog/articles/${currentArticle.id}`, { method: 'PUT', body: JSON.stringify(data) });
+    } else {
+      const { data: created } = await api.request('/blog/articles', { method: 'POST', body: JSON.stringify(data) });
+      currentArticle = { id: created.id };
+    }
+    articleDirty = false;
+    if (!quiet) {
+      showNotification('Article enregistré.', 'success');
+      await openArticle(currentArticle.id);
+    }
+    return currentArticle.id;
+  } catch (error) {
+    alert(error.message || "L'enregistrement a échoué.");
+    return null;
+  }
+}
+
+async function submitArticle() {
+  const id = await saveArticle(true);
+  if (!id) return;
+  if (!confirm("Soumettre l'article à l'admin ? Tu ne pourras plus le modifier, sauf s'il t'est renvoyé.")) {
+    openArticle(id);
+    return;
+  }
+  try {
+    await api.request(`/blog/articles/${id}/submit`, { method: 'POST' });
+    showNotification("Article soumis. L'admin est prévenu.", 'success');
+    loadArticles();
+  } catch (error) {
+    alert(error.message || 'La soumission a échoué.');
+    openArticle(id);
+  }
+}
+
+function openPublish(later) {
+  const form = document.getElementById('publish-form');
+  form.reset();
+  form.elements.when.value = later ? 'later' : 'now';
+  document.getElementById('publish-at-group').hidden = !later;
+  form.elements.publish_at.value = currentArticle && currentArticle.publish_at_local && currentArticle.state === 'scheduled'
+    ? currentArticle.publish_at_local : '';
+  document.getElementById('publish-submit').textContent = later ? 'Programmer' : 'Publier';
+  openModal('publish-modal');
+}
+
+function openReturn() {
+  document.getElementById('return-form').reset();
+  openModal('return-modal');
+}
+
+async function setArticleStatus(status, extra = {}) {
+  const questions = {
+    hidden: "Masquer l'article ? Il disparaît du site mais reste ici ; son adresse est gardée.",
+    draft: "Retirer l'article du site et le remettre en brouillon ?"
+  };
+  if (questions[status] && !confirm(questions[status])) return;
+
+  // Les modifications en cours partent avec la décision, et un nouvel
+  // article est d'abord enregistré
+  if ((articleDirty || !currentArticle) && !(await saveArticle(true))) return;
+  try {
+    const response = await api.request(`/blog/articles/${currentArticle.id}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status, ...extra })
+    });
+    showNotification(response.message, 'success');
+    closeModal('publish-modal');
+    closeModal('return-modal');
+    await openArticle(currentArticle.id);
+  } catch (error) {
+    alert(error.message || 'Le changement a échoué.');
+  }
+}
+
+async function deleteArticle() {
+  if (!confirm(`Supprimer définitivement « ${currentArticle.title} » ?`)) return;
+  try {
+    await api.request(`/blog/articles/${currentArticle.id}`, { method: 'DELETE' });
+    articleDirty = false;
+    loadArticles();
+  } catch (error) {
+    alert(error.message || 'La suppression a échoué.');
+  }
+}
+
+// ---------- Barre de mise en forme ----------
+
+function insertMarkdown(before, after = '', placeholder = '') {
+  const area = document.getElementById('article-content');
+  const start = area.selectionStart;
+  const end = area.selectionEnd;
+  const selected = area.value.slice(start, end) || placeholder;
+  area.setRangeText(before + selected + after, start, end, 'end');
+  // La sélection retombe sur le texte à remplacer
+  area.setSelectionRange(start + before.length, start + before.length + selected.length);
+  area.focus();
+  articleDirty = true;
+}
+
+/** Préfixe chaque ligne sélectionnée (titres, listes, citations). */
+function prefixLines(prefix, numbered = false) {
+  const area = document.getElementById('article-content');
+  const lineStart = area.value.lastIndexOf('\n', area.selectionStart - 1) + 1;
+  const end = area.selectionEnd;
+  const lines = area.value.slice(lineStart, end).split('\n');
+  const text = lines.map((line, index) => (numbered ? `${index + 1}. ` : prefix) + line.replace(/^(#{1,6} |> |- |\d+\. )/, '')).join('\n');
+  area.setRangeText(text, lineStart, end, 'end');
+  area.focus();
+  articleDirty = true;
+}
+
+/** Un bloc a besoin d'une ligne vide avant lui pour être reconnu. */
+function blockGap() {
+  const area = document.getElementById('article-content');
+  const before = area.value.slice(0, area.selectionStart);
+  if (before === '' || before.endsWith('\n\n')) return '';
+  return before.endsWith('\n') ? '\n' : '\n\n';
+}
+
+const MARKDOWN_ACTIONS = {
+  h2: () => prefixLines('## '),
+  h3: () => prefixLines('### '),
+  bold: () => insertMarkdown('**', '**', 'texte en gras'),
+  italic: () => insertMarkdown('*', '*', 'texte en italique'),
+  ul: () => prefixLines('- '),
+  ol: () => prefixLines('', true),
+  quote: () => prefixLines('> '),
+  code: () => insertMarkdown('`', '`', 'code'),
+  link: () => {
+    const url = prompt('Adresse du lien (https://…, ou mailto: pour un e-mail) :', 'https://');
+    if (!url || url === 'https://') return;
+    if (!/^(https?:\/\/|mailto:|\/)/i.test(url.trim())) {
+      alert('Le lien doit commencer par https://, http:// ou mailto:');
+      return;
+    }
+    insertMarkdown('[', `](${url.trim()})`, 'texte du lien');
+  },
+  image: () => document.getElementById('article-image-file').click(),
+  table: () => insertMarkdown(`${blockGap()}| Colonne 1 | Colonne 2 |\n| --- | --- |\n| `, ' | valeur |\n', 'valeur'),
+  codeblock: () => {
+    const language = prompt('Langage du code, pour les couleurs (html, css, javascript, php, python, bash…). Laisse vide si aucun :', '');
+    if (language === null) return;
+    const clean = language.trim().toLowerCase().replace(/[^a-z0-9+#-]/g, '');
+    insertMarkdown(`${blockGap()}\`\`\`${clean}\n`, '\n```\n', 'ton code ici');
+  }
+};
+
+document.querySelector('.editor-toolbar').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-md]');
+  if (button && MARKDOWN_ACTIONS[button.dataset.md]) MARKDOWN_ACTIONS[button.dataset.md]();
+});
+
+// Tabulation dans un bloc de code plutôt que changement de champ
+document.getElementById('article-content').addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    insertMarkdown('    ');
+  }
+});
+
+document.getElementById('article-image-file').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const description = prompt("Décris l'image en quelques mots (pour les personnes qui ne la voient pas) :", '') || '';
+  try {
+    showNotification("Envoi de l'image…", 'info');
+    const path = await uploadAdminImage(file);
+    insertMarkdown(`${blockGap()}![${description.replace(/[\[\]]/g, '')}](${path})\n`);
+  } catch (error) {
+    alert(error.message);
+  }
+});
+
+document.getElementById('article-cover-file').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const state = document.getElementById('article-cover-state');
+  state.textContent = "Envoi de l'image…";
+  try {
+    setCover(await uploadAdminImage(file));
+    articleDirty = true;
+  } catch (error) {
+    state.textContent = error.message;
+  } finally {
+    event.target.value = '';
+  }
+});
+
+document.getElementById('article-cover-remove').addEventListener('click', () => {
+  setCover(null);
+  articleDirty = true;
+});
+
+// ---------- Démarrage ----------
+
+document.getElementById('add-article-btn').addEventListener('click', () => openArticle(null));
+document.getElementById('blog-back').addEventListener('click', () => {
+  if (articleDirty && !confirm('Des modifications ne sont pas enregistrées. Les abandonner ?')) return;
+  articleDirty = false;
+  loadArticles();
+});
+document.getElementById('editor-tab-write').addEventListener('click', () => showWriteTab(true));
+document.getElementById('editor-tab-preview').addEventListener('click', () => showWriteTab(false));
+document.getElementById('article-summary').addEventListener('input', updateSummaryCount);
+document.getElementById('article-form').addEventListener('input', () => { articleDirty = true; });
+document.getElementById('article-form').addEventListener('submit', (event) => event.preventDefault());
+
+document.querySelectorAll('#publish-form input[name="when"]').forEach((radio) => {
+  radio.addEventListener('change', () => {
+    const later = document.getElementById('publish-form').elements.when.value === 'later';
+    document.getElementById('publish-at-group').hidden = !later;
+    document.getElementById('publish-at').required = later;
+    document.getElementById('publish-submit').textContent = later ? 'Programmer' : 'Publier';
+  });
+});
+
+document.getElementById('publish-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const later = form.elements.when.value === 'later';
+  if (later && !form.elements.publish_at.value) {
+    alert('Choisis la date et l\'heure de publication.');
+    return;
+  }
+  setArticleStatus('published', { publish_at: later ? form.elements.publish_at.value : '' });
+});
+
+document.getElementById('return-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  setArticleStatus('returned', { note: event.target.elements.note.value });
+});
+
+window.addEventListener('beforeunload', (event) => {
+  if (articleDirty) event.preventDefault();
+});

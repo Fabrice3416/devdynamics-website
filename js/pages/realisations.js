@@ -127,7 +127,8 @@ async function loadProjectDetail() {
           </dl>
         </aside>
       </div>`;
-    loadProjectTestimonials(slug, container);
+    // Témoignages puis articles, dans cet ordre sous la fiche
+    loadProjectTestimonials(slug, container).then(() => loadProjectPosts(slug, container));
   } catch (error) {
     if (error.status === 404) {
       notFound();
@@ -151,6 +152,46 @@ async function loadProjectTestimonials(slug, container) {
   }
 }
 
+// ---------- Articles du blog ----------
+
+// Même carte que celle des pages du blog (api/utils/BlogLayout.php)
+function postCard(post) {
+  return `
+    <article class="card card-link post-card fade-in">
+      ${post.cover_url ? `<img class="post-cover" src="/${escapeHtml(post.cover_url)}" alt="" loading="lazy" width="640" height="336">` : ''}
+      <span class="tag">${escapeHtml(post.type_label)}</span>
+      <h3><a class="post-link" href="${escapeHtml(post.url)}">${escapeHtml(post.title)}</a></h3>
+      <p class="card-meta"><i class="ti ti-calendar" aria-hidden="true"></i> ${escapeHtml(post.date_label)} <span aria-hidden="true">·</span> ${Number(post.reading_minutes)} min de lecture</p>
+      <p>${escapeHtml(post.summary)}</p>
+    </article>`;
+}
+
+async function loadProjectPosts(slug, container) {
+  try {
+    const { data } = await api.request(`/blog/posts?project=${encodeURIComponent(slug)}&limit=6`);
+    if (data.length === 0) return;
+    container.insertAdjacentHTML('beforeend', `
+      <div class="detail-section">
+        <h2>Articles</h2>
+        <div class="grid">${data.map(postCard).join('')}</div>
+      </div>`);
+  } catch (error) {
+    // Les articles accompagnent la fiche : leur absence ne l'empêche pas de s'afficher
+  }
+}
+
+async function loadHomePosts() {
+  const container = document.getElementById('home-posts');
+  try {
+    const { data } = await api.request('/blog/posts?limit=3');
+    if (data.length === 0) return;
+    container.innerHTML = data.map(postCard).join('');
+    document.getElementById('home-posts-section').hidden = false;
+  } catch (error) {
+    // Section laissée cachée
+  }
+}
+
 // ---------- Accueil ----------
 
 async function loadHomeProjects() {
@@ -170,3 +211,4 @@ async function loadHomeProjects() {
 if (document.getElementById('projects-grid')) loadProjectList();
 if (document.getElementById('project-detail')) loadProjectDetail();
 if (document.getElementById('home-projects')) loadHomeProjects();
+if (document.getElementById('home-posts')) loadHomePosts();

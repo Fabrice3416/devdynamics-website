@@ -11,6 +11,8 @@
  * DELETE /api/projects/:id    - Supprimer un projet (admin)
  */
 
+require_once __DIR__ . '/../utils/Slug.php';
+
 const PROJECT_TYPES = ['formation', 'produit', 'mission', 'autre'];
 // draft : en preparation. hidden : pret, mais l'admin choisit de ne pas l'afficher.
 // Seul published apparait sur le site.
@@ -20,13 +22,7 @@ const PROJECT_STATUSES = ['draft', 'published', 'hidden'];
 const PROJECT_PUBLIC_COLUMNS = 'id, slug, name, type, start_date, end_date, period_label, summary, description, participants, speakers, external_url, image_url';
 
 function project_slug($name) {
-    $text = strtr((string) $name, [
-        'à'=>'a','â'=>'a','ä'=>'a','ç'=>'c','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','î'=>'i','ï'=>'i',
-        'ô'=>'o','ò'=>'o','ö'=>'o','ù'=>'u','û'=>'u','ü'=>'u','ÿ'=>'y','œ'=>'oe','æ'=>'ae',
-        'À'=>'a','Â'=>'a','Ç'=>'c','É'=>'e','È'=>'e','Ê'=>'e','Î'=>'i','Ï'=>'i','Ô'=>'o','Ò'=>'o','Ù'=>'u','Û'=>'u',
-    ]);
-    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($text)), '-');
-    return substr($slug, 0, 100);
+    return text_slug($name, 100);
 }
 
 function project_date($value) {

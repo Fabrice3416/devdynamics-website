@@ -240,7 +240,43 @@ tbody tr:last-child td { border-bottom: 0; }
 .login-header { margin-bottom: 1.5rem; text-align: center; }
 .login-header img { height: 40px; width: auto; margin: 0 auto 0.75rem; }
 .login-header p { margin: 0; color: var(--text-muted); }
+.login-title { margin: 0; font-size: 1.25rem; }
 .login-footer { margin: 1rem 0 0; text-align: center; font-size: 0.9rem; }
 
 .testimonial-video { margin-bottom: 0.5rem; }
 .admin-video { display: block; width: min(100%, 28rem); margin-bottom: 0.75rem; border-radius: 8px; }
+
+/* ---------- Blog ---------- */
+
+.page-intro { max-width: 60rem; margin: -0.25rem 0 1rem; color: var(--text-muted); }
+.field-help { margin: 0.35rem 0 0; font-size: 0.875rem; color: var(--text-muted); }
+.field-count { font-weight: 400; color: var(--text-muted); }
+.form-group .label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
+.publish-when { margin: 0 0 1rem; padding: 0; border: 0; }
+.publish-when legend { margin-bottom: 0.3rem; padding: 0; font-weight: 600; }
+
+.badge-warning { color: var(--on-accent); background: var(--accent); }
+.blog-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--text-muted); }
+.blog-note { max-width: 60rem; border-left: 4px solid var(--accent); white-space: pre-line; }
+.blog-note strong { display: block; margin-bottom: 0.25rem; }
+
+.article-form { max-width: 60rem; }
+.article-form-row { display: grid; gap: 0 1rem; }
+@media (min-width: 768px) { .article-form-row { grid-template-columns: 1fr 2fr; } }
+.article-cover-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
+.article-cover-state img { width: 160px; aspect-ratio: 40 / 21; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.article-actions { max-width: 60rem; margin-top: 1rem; }
+
+.editor { border: 1px solid var(--text-muted); border-radius: 8px; overflow: hidden; }
+.editor-tabs { display: flex; align-items: stretch; gap: 0.25rem; padding: 0.35rem 0.5rem 0; background: var(--surface-alt); border-bottom: 1px solid var(--border); }
+.editor-tab { min-height: 40px; padding: 0.4rem 0.9rem; font: 600 0.9rem/1.2 var(--font); color: var(--text-muted); background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer; }
+.editor-tab.is-active { color: var(--text); background: var(--surface); border-color: var(--border); margin-bottom: -1px; }
+.editor-reading { margin-left: auto; align-self: center; font-size: 0.85rem; color: var(--text-muted); }
+.editor-toolbar { display: flex; flex-wrap: wrap; gap: 0.15rem; padding: 0.35rem; border-bottom: 1px solid var(--border); }
+.editor-toolbar button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; font-size: 1.2rem; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.editor-toolbar button:hover { background: var(--surface-alt); border-color: var(--border); }
+.form-group .editor textarea { display: block; min-height: 24rem; border: 0; border-radius: 0; font: 0.95rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; resize: vertical; tab-size: 4; }
+.form-group .editor textarea:focus { box-shadow: inset 0 0 0 2px var(--link); }
+.editor-help { margin: 0; padding: 0.4rem 0.75rem; font-size: 0.85rem; color: var(--text-muted); border-top: 1px solid var(--border); }
+.editor-preview { min-height: 24rem; padding: 1.25rem; }
+.editor[data-readonly] .editor-toolbar, .editor[data-readonly] #editor-write { display: none; }

@@ -18,7 +18,7 @@ $check = function ($label, $ok, $detail = '') use (&$failures) {
 // Pages du nouveau site. A etendre a chaque phase.
 $pages = array_map(fn($p) => "{$ROOT}/{$p}", [
     'index.html', 'pages/a-propos.html', 'pages/essor.html', 'pages/soutenir.html',
-    'pages/contact.html', 'pages/confidentialite.html', 'pages/realisations.html', 'pages/realisation.html', 'pages/formulaire.html', 'pages/partenaires.html', 'pages/temoignage.html',
+    'pages/contact.html', 'pages/confidentialite.html', 'pages/realisations.html', 'pages/realisation.html', 'pages/formulaire.html', 'pages/partenaires.html', 'pages/temoignage.html', 'pages/mot-de-passe.html',
 ]);
 // Liens du menu vers des pages des phases suivantes. A vider avant la bascule.
 $aVenir = [];
@@ -63,6 +63,9 @@ $paires = [
     ['footer-text', 'sidebar-hover', 4.5],
     ['border', 'surface', 1.2],
     ['on-logo-plate', 'logo-plate', 4.5],
+    ['code-text', 'code-bg', 4.5], ['syn-keyword', 'code-bg', 4.5], ['syn-string', 'code-bg', 4.5],
+    ['syn-comment', 'code-bg', 4.5], ['syn-number', 'code-bg', 4.5], ['syn-title', 'code-bg', 4.5],
+    ['syn-attr', 'code-bg', 4.5], ['text', 'code-bg', 4.5],
 ];
 foreach ($modes as $mode => $t) {
     foreach ($paires as [$fg, $bg, $min]) {
@@ -88,7 +91,7 @@ $check('admin : aucune couleur en dur', !$dursAdmin[0], implode(', ', array_uniq
 // ---------- Pages ----------
 
 $emoji = '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{2B50}\x{2705}\x{2B06}]/u';
-foreach (array_merge($pages, ["{$ROOT}/pages/admin-dashboard.html", "{$ROOT}/pages/admin-login.html", "{$ROOT}/pages/presence.html", "{$ROOT}/css/pages/admin.css", "{$ROOT}/js/pages/admin-dashboard.js", "{$ROOT}/js/pages/admin-login.js", "{$ROOT}/js/utils.js", "{$ROOT}/js/api.js", "{$ROOT}/css/site.css", "{$ROOT}/js/site.js", "{$ROOT}/js/pages/realisations.js", "{$ROOT}/js/pages/admin-projects.js", "{$ROOT}/js/pages/formulaire.js", "{$ROOT}/js/pages/admin-forms.js", "{$ROOT}/js/pages/vitrine.js", "{$ROOT}/js/pages/admin-modules.js"]) as $fichier) {
+foreach (array_merge($pages, ["{$ROOT}/pages/admin-dashboard.html", "{$ROOT}/pages/admin-login.html", "{$ROOT}/pages/presence.html", "{$ROOT}/css/pages/admin.css", "{$ROOT}/js/pages/admin-dashboard.js", "{$ROOT}/js/pages/admin-login.js", "{$ROOT}/js/utils.js", "{$ROOT}/js/api.js", "{$ROOT}/css/site.css", "{$ROOT}/js/site.js", "{$ROOT}/js/pages/realisations.js", "{$ROOT}/js/pages/admin-projects.js", "{$ROOT}/js/pages/formulaire.js", "{$ROOT}/js/pages/admin-forms.js", "{$ROOT}/js/pages/vitrine.js", "{$ROOT}/js/pages/admin-modules.js", "{$ROOT}/js/pages/admin-blog.js", "{$ROOT}/js/pages/blog.js", "{$ROOT}/js/pages/mot-de-passe.js", "{$ROOT}/blog/index.php", "{$ROOT}/blog/article.php", "{$ROOT}/api/utils/BlogLayout.php", "{$ROOT}/api/routes/blog.php"]) as $fichier) {
     $check('aucun emoji : ' . basename($fichier), !preg_match($emoji, file_get_contents($fichier)));
 }
 
@@ -98,14 +101,16 @@ foreach ($pages as $page) {
     $check("{$nom} : une seule balise h1", substr_count($html, '<h1') === 1);
     $check("{$nom} : viewport et description", str_contains($html, 'name="viewport"') && str_contains($html, 'name="description"'));
     $check("{$nom} : icones a version fixe", str_contains($html, 'icons-webfont@3.49.0/dist/tabler-icons.min.css'));
-    $check("{$nom} : aucune mention retiree", !preg_match('/sponsor|programmes?\b|blog|\bcours\b|K[eè]sKl[eè]|Bous[oò]l|Koul[eè]|500 [ée]tudiants/iu', strip_tags($html)));
+    $check("{$nom} : aucune mention retiree", !preg_match('/sponsor|programmes?\b|\bcours\b|K[eè]sKl[eè]|Bous[oò]l|Koul[eè]|500 [ée]tudiants/iu', strip_tags($html)));
 
     preg_match_all('/(?:href|src)="([^"#]+)"/', $html, $liens);
     foreach (array_unique($liens[1]) as $lien) {
         if (preg_match('#^(https?:|mailto:|tel:)#', $lien)) continue;
         $chemin = preg_replace('/\?.*$/', '', $lien);
         if (in_array(basename($chemin), $aVenir, true)) continue;
-        $check("{$nom} : lien {$chemin}", is_file(dirname($page) . '/' . $chemin));
+        // Un dossier (blog/) sert son index.php
+        $cible = dirname($page) . '/' . $chemin . (str_ends_with($chemin, '/') ? 'index.php' : '');
+        $check("{$nom} : lien {$chemin}", is_file($cible));
     }
 }
 
@@ -117,7 +122,7 @@ foreach (['formulaire', 'temoignage'] as $page) {
 $htaccess = file_get_contents("{$ROOT}/.htaccess");
 preg_match_all('#RedirectMatch 301 \S+ /(\S+)#', $htaccess, $cibles);
 foreach (array_unique($cibles[1]) as $cible) {
-    $check("redirection vers {$cible}", is_file("{$ROOT}/{$cible}"));
+    $check("redirection vers {$cible}", is_file("{$ROOT}/{$cible}" . (str_ends_with($cible, '/') ? 'index.php' : '')));
 }
 preg_match_all('#RedirectMatch 301 \^/pages/\(?([a-z|-]+)\)?\\\\.html#', $htaccess, $anciennes);
 foreach (explode('|', implode('|', $anciennes[1])) as $ancienne) {

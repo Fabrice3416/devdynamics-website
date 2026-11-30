@@ -329,7 +329,7 @@ status_is('suppression', req('DELETE', '/attendance/' . data($att)[0]['id'], nul
 section('Administration');
 $stats = req('GET', '/admin/dashboard/stats', null, $token);
 status_is('tableau de bord', $stats, 200);
-foreach (['messages_new', 'testimonials_pending', 'forms_open', 'responses_week', 'projects_published'] as $key) {
+foreach (['messages_new', 'testimonials_pending', 'forms_open', 'responses_week', 'projects_published', 'articles_submitted'] as $key) {
     check("compteur {$key} lu", is_int(data($stats)[$key] ?? null), data($stats));
 }
 status_is('utilisateurs', req('GET', '/admin/users', null, $token), 200);
@@ -354,6 +354,144 @@ for ($i = 0; $i < 12; $i++) {
 }
 status_is('limite anti-spam', $limit, 429);
 check('limite atteinte vers le 10e envoi', $i <= 10, $i);
+
+section('Blog : comptes');
+// Acces direct a la base pour ce que l'API ne montre pas : le temps qui passe
+// (programmation) et le jeton du lien envoye par e-mail (reinitialisation).
+$env = [];
+foreach (file("{$root}/api/.env", FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+    if ($line[0] !== '#' && str_contains($line, '=')) { [$k, $v] = explode('=', $line, 2); $env[trim($k)] = trim($v); }
+}
+$pdo = new PDO("mysql:host={$env['DB_HOST']};dbname={$env['DB_NAME']};charset=utf8mb4", $env['DB_USER'], $env['DB_PASSWORD'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+function sql($query, $params = []) { global $pdo; $s = $pdo->prepare($query); $s->execute($params); return $s; }
+
+$editorAccount = ['name' => 'Rédactrice Test', 'email' => 'redaction@recette.test', 'password' => 'redaction-2026', 'role' => 'editor'];
+status_is('mot de passe trop court', req('POST', '/auth/register', ['password' => 'court'] + $editorAccount, $token), 400);
+status_is('création d\'un rédacteur', req('POST', '/auth/register', $editorAccount, $token), 201);
+status_is('même adresse', req('POST', '/auth/register', $editorAccount, $token), 409);
+$editorLogin = req('POST', '/auth/login', ['email' => $editorAccount['email'], 'password' => $editorAccount['password']]);
+status_is('connexion du rédacteur', $editorLogin, 200);
+$etoken = data($editorLogin)['token'] ?? null;
+check('rôle editor renvoyé', (data($editorLogin)['user']['role'] ?? null) === 'editor');
+$editorId = (int) data($editorLogin)['user']['id'];
+
+foreach (['/projects/all', '/forms', '/contact', '/partners/all', '/project-testimonials', '/admin/users', '/admin/dashboard/stats', '/attendance'] as $path) {
+    status_is("rédacteur refusé sur GET {$path}", req('GET', $path, null, $etoken), 403);
+}
+status_is('rédacteur refusé : création de projet', req('POST', '/projects', $draft, $etoken), 403);
+status_is('rédacteur refusé : création de compte', req('POST', '/auth/register', $editorAccount, $etoken), 403);
+status_is('rédacteur : envoi d\'image permis', req('POST', '/uploads', null, $etoken, ['file' => ['a.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), 'image/png']]), 201);
+
+section('Blog : parcours d\'un article');
+$article = ['title' => 'Créer son premier site : HTML', 'type' => 'tutoriel', 'summary' => 'Un premier pas.', 'content' => "## Début\n\n<script>alert(1)</script>\n\n[piège](javascript:alert(1))\n\n```html\n<p>Bonjour</p>\n```"];
+status_is('brouillon sans titre', req('POST', '/blog/articles', ['title' => ''] + $article, $etoken), 400);
+status_is('couverture externe refusée', req('POST', '/blog/articles', ['cover_url' => 'https://evil.org/a.png'] + $article, $etoken), 400);
+$created = req('POST', '/blog/articles', ['summary' => ''] + $article, $etoken);
+status_is('brouillon du rédacteur', $created, 201);
+$aid = (int) data($created)['id'];
+status_is('soumission sans résumé refusée', req('POST', "/blog/articles/{$aid}/submit", null, $etoken), 400);
+// Le formulaire envoie toujours le projet : chaque envoi qui suit le garde
+$article['project_id'] = (int) array_column(data(req('GET', '/projects')), null, 'slug')['zonpam']['id'];
+status_is('le rédacteur complète', req('PUT', "/blog/articles/{$aid}", $article, $etoken), 200);
+status_is('le rédacteur ne publie pas', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'published'], $etoken), 403);
+status_is('soumission', req('POST', "/blog/articles/{$aid}/submit", null, $etoken), 200);
+status_is('soumis : plus modifiable par le rédacteur', req('PUT', "/blog/articles/{$aid}", $article, $etoken), 403);
+status_is('soumis : plus supprimable par le rédacteur', req('DELETE', "/blog/articles/{$aid}", null, $etoken), 403);
+check('compteur « à valider »', data(req('GET', '/admin/dashboard/stats', null, $token))['articles_submitted'] === 1);
+check('invisible du public', data(req('GET', '/blog/posts')) === []);
+status_is('renvoi sans remarque', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'returned', 'note' => ' '], $token), 400);
+status_is('renvoi', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'returned', 'note' => 'Ajoute une conclusion.'], $token), 200);
+$seen = data(req('GET', "/blog/articles/{$aid}", null, $etoken));
+check('le rédacteur lit la remarque', $seen['state'] === 'returned' && $seen['review_note'] === 'Ajoute une conclusion.' && $seen['can_edit'] === true, $seen);
+status_is('il corrige', req('PUT', "/blog/articles/{$aid}", ['content' => $article['content'] . "\n\nConclusion."] + $article, $etoken), 200);
+status_is('il soumet à nouveau', req('POST', "/blog/articles/{$aid}/submit", null, $etoken), 200);
+check('la remarque disparaît à la nouvelle soumission', data(req('GET', "/blog/articles/{$aid}", null, $etoken))['review_note'] === null);
+
+// Un second redacteur ne voit pas l'article du premier
+status_is('second rédacteur', req('POST', '/auth/register', ['email' => 'autre@recette.test'] + $editorAccount, $token), 201);
+$otoken = data(req('POST', '/auth/login', ['email' => 'autre@recette.test', 'password' => $editorAccount['password']]))['token'];
+check('il ne voit pas les articles des autres', data(req('GET', '/blog/articles', null, $otoken)) === []);
+status_is('ni par leur numéro', req('GET', "/blog/articles/{$aid}", null, $otoken), 404);
+status_is('ni pour les modifier', req('PUT', "/blog/articles/{$aid}", $article, $otoken), 404);
+check('l\'admin voit tout', count(data(req('GET', '/blog/articles', null, $token))) === 1);
+
+section('Blog : programmation');
+status_is('date invalide', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'published', 'publish_at' => '2026-02-30T10:00'], $token), 400);
+$future = (new DateTime('+3 days', new DateTimeZone('America/Port-au-Prince')))->format('Y-m-d\TH:i');
+$scheduled = req('PUT', "/blog/articles/{$aid}/status", ['status' => 'published', 'publish_at' => $future], $token);
+status_is('programmation', $scheduled, 200);
+check('adresse courte fixée', (data($scheduled)['slug'] ?? null) === 'creer-son-premier-site-html' && data($scheduled)['scheduled'] === true, $scheduled['raw']);
+$admin = data(req('GET', "/blog/articles/{$aid}", null, $token));
+check('état programmé, heure d\'Haïti relue', $admin['state'] === 'scheduled' && $admin['publish_at_local'] === $future, $admin);
+check('avant l\'heure : absent de la liste', data(req('GET', '/blog/posts')) === []);
+$page = @file_get_contents("{$base}/blog/creer-son-premier-site-html", false, stream_context_create(['http' => ['ignore_errors' => true]]));
+check('avant l\'heure : article introuvable (404)', str_contains($http_response_header[0] ?? '', '404') && str_contains((string) $page, 'Article introuvable'), $http_response_header[0] ?? '');
+check('avant l\'heure : absent du RSS et du plan du site', !str_contains(file_get_contents("{$base}/blog/rss.xml"), 'creer-son') && !str_contains(file_get_contents("{$base}/sitemap.xml"), 'creer-son'));
+
+// Le temps passe : rien d'autre ne change en base que la date
+sql("UPDATE blog_articles SET publish_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE id = ?", [$aid]);
+$posts = data(req('GET', '/blog/posts'));
+check('à l\'heure dite : dans la liste, sans intervention', count($posts) === 1 && $posts[0]['slug'] === 'creer-son-premier-site-html', $posts);
+check('la liste ne donne ni contenu ni état', !array_key_exists('content', $posts[0]) && !array_key_exists('status', $posts[0]), $posts[0]);
+check('visible sur la fiche du projet', count(data(req('GET', '/blog/posts?project=zonpam'))) === 1);
+check('filtre par type', count(data(req('GET', '/blog/posts?type=actualite'))) === 0 && count(data(req('GET', '/blog/posts?type=tutoriel'))) === 1);
+$page = file_get_contents("{$base}/blog/creer-son-premier-site-html");
+check('page servie par le serveur, balises de partage', str_contains($page, '<meta property="og:title" content="Créer son premier site : HTML">') && str_contains($page, '<meta property="og:description" content="Un premier pas.">') && str_contains($page, 'og:image'), substr($page, 0, 600));
+check('HTML de l\'article inoffensif', !str_contains($page, '<script>alert') && str_contains($page, '&lt;script&gt;'));
+check('lien javascript sans href', !preg_match('/href="javascript/i', $page));
+check('code affiché tel quel', str_contains($page, '<code class="language-html">&lt;p&gt;Bonjour&lt;/p&gt;'));
+check('coloration chargée pour le code', str_contains($page, 'highlight.min.js'));
+check('auteur et durée de lecture', str_contains($page, 'Rédactrice Test') && str_contains($page, 'min de lecture'));
+$list = file_get_contents("{$base}/blog/");
+check('liste du blog', str_contains($list, 'Créer son premier site') && str_contains($list, '<h1>DevDynamics Blog</h1>'));
+check('RSS et plan du site', str_contains(file_get_contents("{$base}/blog/rss.xml"), '/blog/creer-son-premier-site-html') && str_contains(file_get_contents("{$base}/sitemap.xml"), '/blog/creer-son-premier-site-html'));
+status_is('publié : plus modifiable par le rédacteur', req('PUT', "/blog/articles/{$aid}", $article, $etoken), 403);
+
+status_is('l\'admin change le titre', req('PUT', "/blog/articles/{$aid}", ['title' => 'Nouveau titre'] + $article, $token), 200);
+check('l\'adresse ne change pas', data(req('GET', '/blog/posts'))[0]['url'] === '/blog/creer-son-premier-site-html');
+status_is('masquer', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'hidden'], $token), 200);
+check('masqué : absent', data(req('GET', '/blog/posts')) === []);
+status_is('réafficher', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'published'], $token), 200);
+check('réaffiché, même adresse', (data(req('GET', '/blog/posts'))[0]['slug'] ?? null) === 'creer-son-premier-site-html');
+status_is('renvoyer un article publié : impossible', req('PUT', "/blog/articles/{$aid}/status", ['status' => 'returned', 'note' => 'x'], $token), 409);
+
+section('Blog : compte désactivé');
+status_is('on ne se désactive pas soi-même', req('PUT', '/admin/users/' . data($login)['user']['id'] . '/active', ['active' => false], $token), 400);
+status_is('désactivation', req('PUT', "/admin/users/{$editorId}/active", ['active' => false], $token), 200);
+status_is('son jeton ne sert plus', req('GET', '/blog/articles', null, $etoken), 401);
+status_is('il ne se connecte plus', req('POST', '/auth/login', ['email' => $editorAccount['email'], 'password' => $editorAccount['password']]), 403);
+check('ses articles publiés restent en ligne', count(data(req('GET', '/blog/posts'))) === 1);
+status_is('suppression du compte', req('DELETE', "/admin/users/{$editorId}", null, $token), 200);
+$after = data(req('GET', '/blog/posts'));
+check('article toujours en ligne, sous son nom', count($after) === 1 && $after[0]['author_name'] === 'Rédactrice Test', $after);
+
+section('Mot de passe');
+status_is('changer : mauvais mot de passe actuel', req('PUT', '/auth/password', ['current_password' => 'faux', 'new_password' => 'nouveau-mdp-2026'], $otoken), 400);
+status_is('changer : trop court', req('PUT', '/auth/password', ['current_password' => $editorAccount['password'], 'new_password' => 'court'], $otoken), 400);
+status_is('changer son mot de passe', req('PUT', '/auth/password', ['current_password' => $editorAccount['password'], 'new_password' => 'nouveau-mdp-2026'], $otoken), 200);
+status_is('connexion avec le nouveau', req('POST', '/auth/login', ['email' => 'autre@recette.test', 'password' => 'nouveau-mdp-2026']), 200);
+
+$unknown = req('POST', '/auth/forgot', ['email' => 'personne@recette.test']);
+$known = req('POST', '/auth/forgot', ['email' => 'autre@recette.test']);
+status_is('oubli : adresse inconnue', $unknown, 200);
+check('même réponse, que le compte existe ou non', $unknown['json']['message'] === $known['json']['message']);
+$reset = sql("SELECT r.id, r.expires_at FROM password_resets r JOIN users u ON u.id = r.user_id WHERE u.email = 'autre@recette.test'")->fetchAll();
+check('un lien, valable une heure', count($reset) === 1 && abs(strtotime($reset[0]['expires_at'] . ' UTC') - time() - 3600) < 120, $reset);
+// Le jeton n'est pas lisible en base (seule son empreinte y est) : on en pose un connu
+$known = bin2hex(random_bytes(32));
+sql("UPDATE password_resets SET token_hash = ? WHERE id = ?", [hash('sha256', $known), $reset[0]['id']]);
+status_is('lien inconnu', req('POST', '/auth/reset', ['token' => str_repeat('a', 64), 'password' => 'encore-un-mdp-26']), 400);
+status_is('réinitialisation', req('POST', '/auth/reset', ['token' => $known, 'password' => 'encore-un-mdp-26']), 200);
+status_is('le lien ne sert qu\'une fois', req('POST', '/auth/reset', ['token' => $known, 'password' => 'encore-un-mdp-27']), 400);
+status_is('connexion après réinitialisation', req('POST', '/auth/login', ['email' => 'autre@recette.test', 'password' => 'encore-un-mdp-26']), 200);
+req('POST', '/auth/forgot', ['email' => 'autre@recette.test']);
+$expired = bin2hex(random_bytes(32));
+sql("UPDATE password_resets SET token_hash = ?, expires_at = UTC_TIMESTAMP() - INTERVAL 1 SECOND WHERE user_id = (SELECT id FROM users WHERE email = 'autre@recette.test') AND used_at IS NULL", [hash('sha256', $expired)]);
+status_is('lien expiré', req('POST', '/auth/reset', ['token' => $expired, 'password' => 'encore-un-mdp-28']), 400);
+
+section('Blog : anciennes adresses et nettoyage');
+status_is('suppression de l\'article par l\'admin', req('DELETE', "/blog/articles/{$aid}", null, $token), 200);
+check('le blog vide le dit', str_contains(file_get_contents("{$base}/blog/"), 'Aucun article pour le moment'));
 
 section('Fuites');
 check("l'empreinte d'appareil n'apparaît dans aucune réponse", !str_contains($allRaw, 'device_hash') && !str_contains($allRaw, hash('sha256', 'x')) && !str_contains($allRaw, $token1));

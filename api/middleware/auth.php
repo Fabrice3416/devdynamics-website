@@ -18,17 +18,28 @@ function authMiddleware() {
 
     try {
         $decoded = JWT::decode($token);
-
-        // Store user info in global variable for access in routes
-        $GLOBALS['user'] = [
-            'id' => $decoded['id'],
-            'email' => $decoded['email'],
-            'role' => $decoded['role'] ?? 'user'
-        ];
-
     } catch (Exception $e) {
         Response::unauthorized('Invalid or expired token');
     }
+
+    // Le compte est relu a chaque requete : un jeton vaut sept jours, et un
+    // compte desactive ou supprime ne doit pas garder l'acces jusque-la. Le
+    // role vient aussi de la base, pas du jeton.
+    $account = Database::getInstance()->fetchOne(
+        "SELECT id, email, full_name, role, is_active FROM users WHERE id = ? LIMIT 1",
+        [$decoded['id'] ?? 0]
+    );
+    if (!$account || (int) $account['is_active'] !== 1) {
+        Response::unauthorized('Session invalide');
+    }
+
+    // Store user info in global variable for access in routes
+    $GLOBALS['user'] = [
+        'id' => (int) $account['id'],
+        'email' => $account['email'],
+        'full_name' => $account['full_name'],
+        'role' => $account['role'],
+    ];
 }
 
 /**

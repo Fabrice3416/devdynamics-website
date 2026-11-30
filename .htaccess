@@ -2,9 +2,21 @@
 # Seules ces adresses exactes sont touchees : api/, bousol/, keskle/ et le reste
 # gardent leurs propres regles.
 <IfModule mod_alias.c>
-    RedirectMatch 301 ^/pages/(cours-list|course-details|course-content|checkout|payment-success|payment-pending|student-login|student-register|student-dashboard|student-certificates|certificate-view|verify-certificate|programmes|blog|blog-post)\.html$ /pages/realisations.html
+    RedirectMatch 301 ^/pages/(cours-list|course-details|course-content|checkout|payment-success|payment-pending|student-login|student-register|student-dashboard|student-certificates|certificate-view|verify-certificate|programmes)\.html$ /pages/realisations.html
+    # L'ancien blog mene au nouveau (CDC 18.2)
+    RedirectMatch 301 ^/pages/(blog|blog-post)\.html$ /blog/
     RedirectMatch 301 ^/pages/temoignages\.html$ /pages/realisations.html
     RedirectMatch 301 ^/pages/sponsors\.html$ /pages/partenaires.html
     RedirectMatch 301 ^/pages/equipe\.html$ /pages/a-propos.html
     RedirectMatch 301 ^/pages/(candidature|fiche-etude-enseignant|admin-course-builder)\.html$ /index.html
+</IfModule>
+
+# DevDynamics Blog (CDC 18.2) : /blog/adresse-de-l-article sert blog/article.php.
+# Les regles ne visent que blog/ et sitemap.xml : api/, bousol/ et keskle/
+# gardent leurs propres regles.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^blog/rss\.xml$ blog/rss.php [L]
+    RewriteRule ^blog/([a-z0-9-]+)/?$ blog/article.php?slug=$1 [L,QSA]
+    RewriteRule ^sitemap\.xml$ sitemap.php [L]
 </IfModule>

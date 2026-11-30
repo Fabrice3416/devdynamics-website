@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // vraiment acces. Se fier au seul jeton provoquait un aller-retour sans fin
   // avec le tableau de bord, qui refusait ensuite cette meme session.
   const session = getStorage('user');
-  if (api.token && session && session.role === 'admin') {
+  if (api.token && session && ['admin', 'editor'].includes(session.role)) {
     window.location.href = 'admin-dashboard.html';
     return;
   }
@@ -34,9 +34,9 @@ async function handleLogin(e) {
       // Extract data from response
       const { token, user } = response.data;
 
-      // Check if user is admin
-      if (user.role !== 'admin') {
-        showNotification('Accès refusé. Seuls les administrateurs peuvent se connecter ici.', 'error');
+      // L'admin et les redacteurs du blog (menu reduit au blog)
+      if (!['admin', 'editor'].includes(user.role)) {
+        showNotification('Accès refusé.', 'error');
         return;
       }
 
@@ -48,6 +48,6 @@ async function handleLogin(e) {
       }, 1000);
     }
   } catch (error) {
-    showNotification('Email ou mot de passe incorrect', 'error');
+    showNotification(error.status === 403 ? error.message : 'Email ou mot de passe incorrect', 'error');
   }
 }

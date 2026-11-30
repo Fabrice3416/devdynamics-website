@@ -7,8 +7,8 @@
   <title>Administration | DevDynamics</title>
   <link rel="icon" type="image/jpeg" href="../assets/images/new_icon_2.jpg">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css">
-  <link rel="stylesheet" href="../css/site.css?v=17">
-  <link rel="stylesheet" href="../css/pages/admin.css?v=17">
+  <link rel="stylesheet" href="../css/site.css?v=18">
+  <link rel="stylesheet" href="../css/pages/admin.css?v=18">
 </head>
 <body class="admin-page">
   <aside class="admin-sidebar" id="admin-sidebar" aria-label="Menu de l'administration">
@@ -17,6 +17,7 @@
     </div>
     <nav class="sidebar-menu">
       <a href="#dashboard" class="menu-item active" data-page="dashboard"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Tableau de bord</a>
+      <a href="#blog" class="menu-item" data-page="blog"><i class="ti ti-news" aria-hidden="true"></i> Blog <span class="menu-badge" id="blog-badge" hidden></span></a>
       <a href="#projects" class="menu-item" data-page="projects"><i class="ti ti-folders" aria-hidden="true"></i> Projets</a>
       <a href="#forms" class="menu-item" data-page="forms"><i class="ti ti-forms" aria-hidden="true"></i> Formulaires</a>
       <a href="#testimonials" class="menu-item" data-page="testimonials"><i class="ti ti-message-star" aria-hidden="true"></i> Témoignages</a>
@@ -24,7 +25,8 @@
       <a href="#partners" class="menu-item" data-page="partners"><i class="ti ti-heart-handshake" aria-hidden="true"></i> Partenaires</a>
       <a href="#organization" class="menu-item" data-page="organization"><i class="ti ti-building" aria-hidden="true"></i> Organisation</a>
       <a href="#presence" class="menu-item" data-page="presence"><i class="ti ti-clipboard-check" aria-hidden="true"></i> Feuille de présence</a>
-      <a href="#users" class="menu-item" data-page="users"><i class="ti ti-users" aria-hidden="true"></i> Utilisateurs</a>
+      <a href="#users" class="menu-item" data-page="users"><i class="ti ti-users" aria-hidden="true"></i> Comptes</a>
+      <a href="#account" class="menu-item" data-page="account"><i class="ti ti-user-circle" aria-hidden="true"></i> Mon compte</a>
       <button type="button" id="logout-btn" class="menu-item logout"><i class="ti ti-logout" aria-hidden="true"></i> Déconnexion</button>
     </nav>
   </aside>
@@ -40,6 +42,118 @@
     <div class="admin-content">
       <section id="dashboard-page" class="page-content active">
         <div class="stat-grid" id="dashboard-stats"></div>
+      </section>
+
+      <section id="blog-page" class="page-content">
+        <div id="blog-list-view">
+          <div class="page-header">
+            <h2>Articles</h2>
+            <div class="action-buttons">
+              <a class="btn btn-secondary" href="../blog/" target="_blank" rel="noopener"><i class="ti ti-external-link" aria-hidden="true"></i> Voir le blog</a>
+              <button type="button" class="btn btn-primary" id="add-article-btn"><i class="ti ti-plus" aria-hidden="true"></i> Écrire un article</button>
+            </div>
+          </div>
+          <div id="blog-list" class="table-container"></div>
+        </div>
+
+        <div id="blog-edit-view" hidden>
+          <div class="page-header">
+            <button type="button" class="btn btn-secondary" id="blog-back"><i class="ti ti-arrow-left" aria-hidden="true"></i> Tous les articles</button>
+            <span class="blog-state" id="blog-edit-state"></span>
+          </div>
+          <div class="fb-card blog-note" id="blog-edit-note" role="status" hidden></div>
+
+          <form id="article-form" class="form-card article-form">
+            <div class="form-group">
+              <label for="article-title">Titre</label>
+              <input type="text" id="article-title" name="title" maxlength="200" required>
+            </div>
+            <div class="article-form-row">
+              <div class="form-group">
+                <label for="article-type">Type</label>
+                <select id="article-type" name="type">
+                  <option value="actualite">Actualité</option>
+                  <option value="tutoriel">Tutoriel</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="article-project">Projet (facultatif : l'article s'affiche aussi sur sa fiche)</label>
+                <select id="article-project" name="project_id"><option value="">Aucun</option></select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="article-summary">Résumé (repris dans la liste et dans l'aperçu au partage) <span class="field-count" id="article-summary-count"></span></label>
+              <textarea id="article-summary" name="summary" rows="2" maxlength="300"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="article-cover-file">Image de couverture (PNG, JPEG ou WebP, 2 Mo au plus)</label>
+              <input type="file" id="article-cover-file" accept="image/png,image/jpeg,image/webp">
+              <input type="hidden" name="cover_url">
+              <div class="article-cover-state">
+                <img id="article-cover-preview" alt="" hidden>
+                <span id="article-cover-state"></span>
+                <button type="button" class="btn btn-secondary btn-sm" id="article-cover-remove" hidden>Retirer l'image</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <span class="label" id="article-content-label">Contenu</span>
+              <div class="editor">
+                <div class="editor-tabs" role="tablist" aria-labelledby="article-content-label">
+                  <button type="button" role="tab" class="editor-tab is-active" id="editor-tab-write" aria-selected="true" aria-controls="editor-write">Écrire</button>
+                  <button type="button" role="tab" class="editor-tab" id="editor-tab-preview" aria-selected="false" aria-controls="editor-preview">Aperçu</button>
+                  <span class="editor-reading" id="editor-reading"></span>
+                </div>
+                <div id="editor-write" role="tabpanel" aria-labelledby="editor-tab-write">
+                  <div class="editor-toolbar" role="toolbar" aria-label="Mise en forme" aria-controls="article-content">
+                    <button type="button" data-md="h2" title="Titre"><i class="ti ti-h-2" aria-hidden="true"></i><span class="sr-only">Titre</span></button>
+                    <button type="button" data-md="h3" title="Sous-titre"><i class="ti ti-h-3" aria-hidden="true"></i><span class="sr-only">Sous-titre</span></button>
+                    <button type="button" data-md="bold" title="Gras"><i class="ti ti-bold" aria-hidden="true"></i><span class="sr-only">Gras</span></button>
+                    <button type="button" data-md="italic" title="Italique"><i class="ti ti-italic" aria-hidden="true"></i><span class="sr-only">Italique</span></button>
+                    <button type="button" data-md="ul" title="Liste"><i class="ti ti-list" aria-hidden="true"></i><span class="sr-only">Liste</span></button>
+                    <button type="button" data-md="ol" title="Liste numérotée"><i class="ti ti-list-numbers" aria-hidden="true"></i><span class="sr-only">Liste numérotée</span></button>
+                    <button type="button" data-md="quote" title="Citation"><i class="ti ti-quote" aria-hidden="true"></i><span class="sr-only">Citation</span></button>
+                    <button type="button" data-md="link" title="Lien"><i class="ti ti-link" aria-hidden="true"></i><span class="sr-only">Lien</span></button>
+                    <button type="button" data-md="image" title="Image"><i class="ti ti-photo" aria-hidden="true"></i><span class="sr-only">Image</span></button>
+                    <button type="button" data-md="table" title="Tableau"><i class="ti ti-table" aria-hidden="true"></i><span class="sr-only">Tableau</span></button>
+                    <button type="button" data-md="code" title="Code dans la phrase"><i class="ti ti-code" aria-hidden="true"></i><span class="sr-only">Code dans la phrase</span></button>
+                    <button type="button" data-md="codeblock" title="Bloc de code"><i class="ti ti-terminal-2" aria-hidden="true"></i><span class="sr-only">Bloc de code</span></button>
+                  </div>
+                  <input type="file" id="article-image-file" accept="image/png,image/jpeg,image/webp" hidden>
+                  <textarea id="article-content" name="content" rows="20" spellcheck="true" aria-labelledby="article-content-label"></textarea>
+                  <p class="editor-help">Les boutons ajoutent les balises pour toi. Le HTML écrit à la main s'affiche comme du texte.</p>
+                </div>
+                <div id="editor-preview" class="prose editor-preview" role="tabpanel" aria-labelledby="editor-tab-preview" hidden></div>
+              </div>
+            </div>
+          </form>
+
+          <div class="action-buttons article-actions" id="article-actions"></div>
+        </div>
+      </section>
+
+      <section id="account-page" class="page-content">
+        <div class="page-header">
+          <h2>Mon compte</h2>
+        </div>
+        <p id="account-summary"></p>
+        <form id="password-form" class="form-card">
+          <h3>Changer mon mot de passe</h3>
+          <div class="form-group">
+            <label for="password-current">Mot de passe actuel</label>
+            <input type="password" id="password-current" name="current_password" autocomplete="current-password" required>
+          </div>
+          <div class="form-group">
+            <label for="password-new">Nouveau mot de passe (10 caractères au moins)</label>
+            <input type="password" id="password-new" name="new_password" autocomplete="new-password" minlength="10" maxlength="72" required>
+          </div>
+          <div class="form-group">
+            <label for="password-confirm">Le même, une seconde fois</label>
+            <input type="password" id="password-confirm" name="confirm" autocomplete="new-password" minlength="10" maxlength="72" required>
+          </div>
+          <button type="submit" class="btn btn-primary">Changer le mot de passe</button>
+          <p class="form-status" id="password-status" role="status" hidden></p>
+        </form>
       </section>
 
       <section id="projects-page" class="page-content">
@@ -147,8 +261,10 @@
 
       <section id="users-page" class="page-content">
         <div class="page-header">
-          <h2>Utilisateurs</h2>
+          <h2>Comptes</h2>
+          <button type="button" class="btn btn-primary" id="add-user-btn"><i class="ti ti-plus" aria-hidden="true"></i> Ajouter un compte</button>
         </div>
+        <p class="page-intro">Un rédacteur n'a accès qu'au blog, et ses articles passent par ta validation. Un compte désactivé ne se connecte plus ; ses articles publiés restent en ligne.</p>
         <div id="users-list" class="table-container">
           <!-- Loaded dynamically -->
         </div>
@@ -221,6 +337,85 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('founder-modal')">Annuler</button>
           <button type="submit" class="btn btn-primary" id="founder-save">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="user-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Ajouter un compte</h2>
+        <button type="button" class="modal-close" onclick="closeModal('user-modal')" aria-label="Fermer">&times;</button>
+      </div>
+      <form id="user-form" class="modal-body">
+        <div class="form-group">
+          <label for="user-name-input">Nom affiché sous ses articles</label>
+          <input type="text" id="user-name-input" name="name" maxlength="255" required>
+        </div>
+        <div class="form-group">
+          <label for="user-email">E-mail</label>
+          <input type="email" id="user-email" name="email" maxlength="100" required>
+        </div>
+        <div class="form-group">
+          <label for="user-role">Rôle</label>
+          <select id="user-role" name="role">
+            <option value="editor">Rédacteur (le blog seulement)</option>
+            <option value="admin">Admin (toute l'administration)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="user-password">Mot de passe de départ (10 caractères au moins)</label>
+          <input type="text" id="user-password" name="password" minlength="10" maxlength="72" autocomplete="off" required>
+          <p class="field-help">Transmets-le à la personne. Elle pourra le changer dans « Mon compte », ou en choisir un autre avec « Mot de passe oublié ».</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('user-modal')">Annuler</button>
+          <button type="submit" class="btn btn-primary">Créer le compte</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="publish-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Publier l'article</h2>
+        <button type="button" class="modal-close" onclick="closeModal('publish-modal')" aria-label="Fermer">&times;</button>
+      </div>
+      <form id="publish-form" class="modal-body">
+        <fieldset class="publish-when">
+          <legend>Quand ?</legend>
+          <label class="fb-inline"><input type="radio" name="when" value="now" checked> Maintenant</label>
+          <label class="fb-inline"><input type="radio" name="when" value="later"> À une date et une heure précises</label>
+        </fieldset>
+        <div class="form-group" id="publish-at-group" hidden>
+          <label for="publish-at">Date et heure, à l'heure d'Haïti</label>
+          <input type="datetime-local" id="publish-at" name="publish_at">
+          <p class="field-help">Jusque-là, l'article n'apparaît nulle part sur le site.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('publish-modal')">Annuler</button>
+          <button type="submit" class="btn btn-primary" id="publish-submit">Publier</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="return-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Renvoyer au rédacteur</h2>
+        <button type="button" class="modal-close" onclick="closeModal('return-modal')" aria-label="Fermer">&times;</button>
+      </div>
+      <form id="return-form" class="modal-body">
+        <div class="form-group">
+          <label for="return-note">Ce qu'il faut revoir (envoyé par e-mail au rédacteur)</label>
+          <textarea id="return-note" name="note" rows="5" maxlength="2000" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('return-modal')">Annuler</button>
+          <button type="submit" class="btn btn-primary">Renvoyer</button>
         </div>
       </form>
     </div>
@@ -300,12 +495,13 @@
     </div>
   </div>
 
-  <script src="../js/api.js?v=17"></script>
-  <script src="../js/utils.js?v=17"></script>
-  <script src="../js/pages/admin-dashboard.js?v=17"></script>
-  <script src="../js/pages/admin-projects.js?v=17"></script>
-  <script src="../js/pages/admin-modules.js?v=17"></script>
-  <script src="../js/pages/admin-forms.js?v=17"></script>
-  <script src="../js/pages/admin-presence.js?v=17"></script>
+  <script src="../js/api.js?v=18"></script>
+  <script src="../js/utils.js?v=18"></script>
+  <script src="../js/pages/admin-dashboard.js?v=18"></script>
+  <script src="../js/pages/admin-projects.js?v=18"></script>
+  <script src="../js/pages/admin-modules.js?v=18"></script>
+  <script src="../js/pages/admin-forms.js?v=18"></script>
+  <script src="../js/pages/admin-presence.js?v=18"></script>
+  <script src="../js/pages/admin-blog.js?v=18"></script>
 </body>
 </html>

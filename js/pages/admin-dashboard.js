@@ -12,6 +12,8 @@
 
 const PAGE_TITLES = {
   dashboard: 'Tableau de bord',
+  blog: 'Blog',
+  account: 'Mon compte',
   projects: 'Projets',
   forms: 'Formulaires',
   testimonials: 'Témoignages',
@@ -19,11 +21,26 @@ const PAGE_TITLES = {
   partners: 'Partenaires',
   organization: 'Organisation',
   presence: 'Feuille de présence',
-  users: 'Utilisateurs'
+  users: 'Comptes'
 };
+
+// Un rédacteur n'a que le blog et son compte. L'API le refuse ailleurs de
+// toute façon : ceci évite seulement de lui montrer des écrans vides.
+const EDITOR_PAGES = ['blog', 'account'];
+
+function currentRole() {
+  const user = getStorage('user');
+  return user ? user.role : null;
+}
+
+function pageAllowed(page) {
+  return Boolean(PAGE_TITLES[page]) && (currentRole() === 'admin' || EDITOR_PAGES.includes(page));
+}
 
 const PAGE_LOADERS = {
   dashboard: () => loadDashboard(),
+  blog: () => loadArticles(),
+  account: () => loadAccount(),
   projects: () => loadProjects(),
   forms: () => loadForms(),
   testimonials: () => loadProjectTestimonials(),
@@ -50,7 +67,7 @@ function setSidebarOpen(open) {
 }
 
 function switchPage(page) {
-  if (!PAGE_TITLES[page]) page = 'dashboard';
+  if (!pageAllowed(page)) page = currentRole() === 'admin' ? 'dashboard' : 'blog';
 
   document.querySelectorAll('.page-content').forEach(section => {
     section.classList.toggle('active', section.id === `${page}-page`);
@@ -76,11 +93,13 @@ async function loadDashboard() {
     ['testimonials_pending', 'Témoignages en attente', 'testimonials'],
     ['forms_open', 'Formulaires ouverts', 'forms'],
     ['responses_week', 'Réponses sur 7 jours', 'forms'],
+    ['articles_submitted', 'Articles à valider', 'blog'],
     ['projects_published', 'Projets publiés', 'projects']
   ];
 
   try {
     const { data } = await api.request('/admin/dashboard/stats');
+    updateBlogBadge(data.articles_submitted);
     container.innerHTML = tiles.map(([key, label, page]) => `
       <button type="button" class="stat-card" onclick="switchPage('${page}')">
         <span class="stat-value">${data[key] === null ? '-' : Number(data[key])}</span>
@@ -91,7 +110,10 @@ async function loadDashboard() {
   }
 }
 
-// ---------- Utilisateurs ----------
+// ---------- Comptes ----------
+
+const ROLE_LABELS = { admin: 'Admin', editor: 'Rédacteur' };
+let usersById = {};
 
 async function loadUsers() {
   const container = document.getElementById('users-list');
@@ -100,19 +122,30 @@ async function loadUsers() {
   try {
     const { data } = await api.request('/admin/users');
     const current = getStorage('user');
+    usersById = Object.fromEntries(data.map(user => [user.id, user]));
 
     container.innerHTML = `
       <table class="table-stack">
-        <thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>État</th><th>Actions</th></tr></thead>
         <tbody>
-          ${data.map(user => `
+          ${data.map(user => {
+            const id = Number(user.id);
+            const active = Number(user.is_active) === 1;
+            const self = current && Number(current.id) === id;
+            return `
             <tr>
               <td data-label="Nom">${escapeHtml(user.full_name)}</td>
               <td data-label="E-mail">${escapeHtml(user.email)}</td>
-              <td data-label="Rôle"><span class="badge badge-primary">${escapeHtml(user.role)}</span></td>
-              <td>${current && current.id === user.id ? 'Votre compte' : `<button class="btn btn-secondary btn-sm" onclick="deleteUser(${Number(user.id)})">Supprimer</button>`}</td>
-            </tr>
-          `).join('')}
+              <td data-label="Rôle"><span class="badge badge-primary">${ROLE_LABELS[user.role] || escapeHtml(user.role)}</span></td>
+              <td data-label="État"><span class="badge badge-${active ? 'success' : 'secondary'}">${active ? 'Actif' : 'Désactivé'}</span></td>
+              <td>${self ? 'Ton compte' : `
+                <div class="action-buttons">
+                  <button class="btn btn-secondary btn-sm" onclick="setUserActive(${id}, ${!active})">${active ? 'Désactiver' : 'Réactiver'}</button>
+                  <button class="btn btn-secondary btn-sm" onclick="setUserRole(${id})">${user.role === 'admin' ? 'Passer rédacteur' : 'Passer admin'}</button>
+                  <button class="btn btn-secondary btn-sm" onclick="deleteUser(${id})">Supprimer</button>
+                </div>`}</td>
+            </tr>`;
+          }).join('')}
         </tbody>
       </table>`;
   } catch (error) {
@@ -120,8 +153,34 @@ async function loadUsers() {
   }
 }
 
+async function setUserActive(id, active) {
+  const user = usersById[id];
+  if (!active && !confirm(`Désactiver le compte de ${user.full_name} ? Il ne pourra plus se connecter ; ses articles publiés restent en ligne.`)) return;
+  try {
+    await api.request(`/admin/users/${id}/active`, { method: 'PUT', body: JSON.stringify({ active }) });
+    loadUsers();
+  } catch (error) {
+    alert(error.message || 'Le changement a échoué.');
+  }
+}
+
+async function setUserRole(id) {
+  const user = usersById[id];
+  const role = user.role === 'admin' ? 'editor' : 'admin';
+  const question = role === 'admin'
+    ? `Donner à ${user.full_name} l'accès à toute l'administration ?`
+    : `Limiter ${user.full_name} au blog ? Ses articles passeront par la validation d'un admin.`;
+  if (!confirm(question)) return;
+  try {
+    await api.request(`/admin/users/${id}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
+    loadUsers();
+  } catch (error) {
+    alert(error.message || 'Le changement a échoué.');
+  }
+}
+
 async function deleteUser(id) {
-  if (!confirm('Supprimer définitivement ce compte ?')) return;
+  if (!confirm(`Supprimer définitivement le compte de ${usersById[id].full_name} ? Ses articles restent, sous son nom.`)) return;
   try {
     await api.request(`/admin/users/${id}`, { method: 'DELETE' });
     loadUsers();
@@ -130,11 +189,72 @@ async function deleteUser(id) {
   }
 }
 
+document.getElementById('add-user-btn').addEventListener('click', () => {
+  document.getElementById('user-form').reset();
+  openModal('user-modal');
+});
+
+document.getElementById('user-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.target).entries());
+  try {
+    await api.request('/auth/register', { method: 'POST', body: JSON.stringify(data) });
+    closeModal('user-modal');
+    loadUsers();
+  } catch (error) {
+    alert(error.message || 'La création a échoué.');
+  }
+});
+
+// ---------- Mon compte ----------
+
+function loadAccount() {
+  const user = getStorage('user');
+  document.getElementById('account-summary').textContent = user
+    ? `${user.full_name}, ${user.email}, ${ROLE_LABELS[user.role] || user.role}.`
+    : '';
+}
+
+document.getElementById('password-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const status = document.getElementById('password-status');
+  const show = (message, type) => {
+    status.textContent = message;
+    status.className = `form-status is-${type}`;
+    status.hidden = false;
+  };
+
+  if (form.elements.new_password.value !== form.elements.confirm.value) {
+    show('Les deux nouveaux mots de passe ne sont pas identiques.', 'error');
+    return;
+  }
+  try {
+    const response = await api.request('/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({
+        current_password: form.elements.current_password.value,
+        new_password: form.elements.new_password.value
+      })
+    });
+    form.reset();
+    show(response.message, 'success');
+  } catch (error) {
+    show(error.message || 'Le changement a échoué.', 'error');
+  }
+});
+
 // ---------- Démarrage ----------
 
 document.addEventListener('DOMContentLoaded', () => {
   const user = getStorage('user');
   if (user) document.getElementById('user-name').textContent = user.full_name;
+
+  // Menu réduit pour un rédacteur
+  document.querySelectorAll('.menu-item[data-page]').forEach((item) => {
+    item.hidden = !pageAllowed(item.dataset.page);
+  });
+  if (currentRole() === 'admin') refreshBlogBadge();
 
   document.querySelectorAll('.menu-item[data-page]').forEach((item) => {
     item.addEventListener('click', (event) => {
@@ -158,5 +278,5 @@ document.addEventListener('DOMContentLoaded', () => {
     window.location.href = 'admin-login.html';
   });
 
-  switchPage(window.location.hash.slice(1) || 'dashboard');
+  switchPage(window.location.hash.slice(1) || (currentRole() === 'admin' ? 'dashboard' : 'blog'));
 });
