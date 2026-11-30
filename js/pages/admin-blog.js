@@ -85,6 +85,8 @@ async function loadArticles() {
                 <div class="action-buttons">
                   <button class="btn btn-primary btn-sm" onclick="openArticle(${Number(article.id)})">${article.can_edit ? 'Ouvrir' : 'Lire'}</button>
                   ${article.visible ? `<a class="btn btn-secondary btn-sm" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>` : ''}
+                  ${admin && ['published', 'scheduled'].includes(article.state) ? `<button class="btn btn-secondary btn-sm" onclick="setListArticleStatus(${Number(article.id)}, 'hidden')">Masquer du site</button>` : ''}
+                  ${admin && article.state === 'hidden' ? `<button class="btn btn-secondary btn-sm" onclick="setListArticleStatus(${Number(article.id)}, 'published')">Réafficher</button>` : ''}
                   ${admin || article.can_edit ? `<button class="btn btn-secondary btn-sm" onclick="deleteArticle(${Number(article.id)})">Supprimer</button>` : ''}
                 </div>
               </td>
@@ -241,6 +243,7 @@ function renderArticleActions(article) {
     if (state === 'scheduled') {
       actions.push(button('Changer la date', 'openPublish(true)', true));
       actions.push(button('Annuler la programmation', "setArticleStatus('draft')"));
+      actions.push(button('Masquer du site', "setArticleStatus('hidden')"));
     }
     if (state === 'published') {
       actions.push(button('Masquer du site', "setArticleStatus('hidden')"));
@@ -336,6 +339,19 @@ async function setArticleStatus(status, extra = {}) {
     closeModal('publish-modal');
     closeModal('return-modal');
     await openArticle(currentArticle.id);
+  } catch (error) {
+    alert(error.message || 'Le changement a échoué.');
+  }
+}
+
+/** Masquer ou réafficher depuis la liste, sans ouvrir l'article. */
+async function setListArticleStatus(id, status) {
+  const article = articlesById[id];
+  if (status === 'hidden' && !confirm(`Masquer « ${article.title} » ? Il disparaît du site mais reste ici, et son adresse est gardée pour le réafficher.`)) return;
+  try {
+    const response = await api.request(`/blog/articles/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
+    showNotification(response.message, 'success');
+    loadArticles();
   } catch (error) {
     alert(error.message || 'Le changement a échoué.');
   }
