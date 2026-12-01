@@ -65,37 +65,84 @@ class Mailer {
     }
 
     /**
-     * Sans destinataire, le courriel part a l'adresse de notification de
-     * l'admin (NOTIFY_EMAIL). Un redacteur recoit les siens a son adresse.
+     * Une connexion SMTP prete a l'emploi, ou null (raison dans $lastError).
+     * $keepAlive garde la connexion ouverte entre plusieurs envois : la
+     * newsletter part ainsi par lots sans se reconnecter a chaque message.
      */
-    public static function send($subject, $body, $replyTo = null, $replyName = '', $to = null) {
+    public static function open($fromName = null, $keepAlive = false) {
         self::$lastError = null;
         $config = self::configuration();
 
         if (!$config['has_password']) {
             self::$lastError = 'SMTP_PASSWORD est absent ou vide dans api/.env';
             error_log('Mailer : ' . self::$lastError);
+            return null;
+        }
+
+        $mail = new PHPMailer(true);
+        $mail->isSMTP();
+        $mail->Host = $config['host'];
+        $mail->Port = $config['port'];
+        $mail->SMTPAuth = true;
+        $mail->Username = $config['username'];
+        $mail->Password = getenv('SMTP_PASSWORD');
+        // SMTP_SECURE=none ne sert qu'au serveur d'essai local de tests/recette.php
+        if (getenv('SMTP_SECURE') === 'none') {
+            $mail->SMTPSecure = '';
+            $mail->SMTPAutoTLS = false;
+        } else {
+            $mail->SMTPSecure = $config['port'] === 465 ? PHPMailer::ENCRYPTION_SMTPS : PHPMailer::ENCRYPTION_STARTTLS;
+        }
+        // Le visiteur attend la reponse de l'API : une panne SMTP ne doit pas le bloquer
+        $mail->Timeout = 8;
+        $mail->SMTPKeepAlive = $keepAlive;
+        $mail->CharSet = PHPMailer::CHARSET_UTF8;
+        $mail->isHTML(false);
+        $mail->setFrom($config['username'], $fromName ?: (getenv('SMTP_FROM_NAME') ?: 'DevDynamics'));
+        return $mail;
+    }
+
+    /**
+     * Envoie un message sur une connexion ouverte par open(). $headers :
+     * en-tetes supplementaires (List-Unsubscribe...). Rend true si parti.
+     */
+    public static function deliver(PHPMailer $mail, $to, $subject, $body, array $headers = []) {
+        self::$lastError = null;
+        try {
+            $mail->clearAllRecipients();
+            $mail->clearReplyTos();
+            $mail->clearCustomHeaders();
+            $mail->addAddress($to);
+            foreach ($headers as $name => $value) {
+                $mail->addCustomHeader($name, $value);
+            }
+            $mail->Subject = $subject;
+            $mail->Body = $body;
+            return $mail->send();
+        } catch (Exception $e) {
+            self::$lastError = $e->getMessage();
+            error_log('Mailer : ' . self::$lastError);
+            // Une connexion cassee ne doit pas faire echouer tout le reste du lot
+            $mail->smtpClose();
+            return false;
+        }
+    }
+
+    /**
+     * Sans destinataire, le courriel part a l'adresse de notification de
+     * l'admin (NOTIFY_EMAIL). Un redacteur recoit les siens a son adresse.
+     */
+    public static function send($subject, $body, $replyTo = null, $replyName = '', $to = null) {
+        $config = self::configuration();
+        $mail = self::open();
+        if (!$mail) {
             return false;
         }
 
         try {
-            $mail = new PHPMailer(true);
-            $mail->isSMTP();
-            $mail->Host = $config['host'];
-            $mail->Port = $config['port'];
-            $mail->SMTPAuth = true;
-            $mail->Username = $config['username'];
-            $mail->Password = getenv('SMTP_PASSWORD');
-            $mail->SMTPSecure = $config['port'] === 465 ? PHPMailer::ENCRYPTION_SMTPS : PHPMailer::ENCRYPTION_STARTTLS;
-            // Le visiteur attend la reponse de l'API : une panne SMTP ne doit pas le bloquer
-            $mail->Timeout = 8;
-            $mail->CharSet = PHPMailer::CHARSET_UTF8;
-
-            $mail->setFrom($config['username'], getenv('SMTP_FROM_NAME') ?: 'DevDynamics');
             $mail->addAddress($to ?: $config['to']);
             if ($replyTo) $mail->addReplyTo($replyTo, $replyName);
             $mail->Subject = $subject;
-            $mail->isHTML(false);
             $mail->Body = $body;
 
             return $mail->send();

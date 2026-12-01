@@ -84,6 +84,8 @@ blog_page_start([
             <button type="button" class="btn btn-outline" data-copy-link="<?= blog_e($link) ?>" hidden><i class="ti ti-link" aria-hidden="true"></i> <span>Copier le lien</span></button>
           </div>
 
+          <?= blog_newsletter_form() ?>
+
           <p class="blog-invite">Une question, une remarque ? <a href="/pages/contact.html">Écrivez-nous</a>. <a href="/blog/">Tous les articles</a></p>
         </div>
       </div>

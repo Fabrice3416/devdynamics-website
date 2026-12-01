@@ -584,6 +584,29 @@ a.filter { display: inline-flex; align-items: center; text-decoration: none; }
 .article-project { margin-top: 2rem; padding: 1rem 1.25rem; background: var(--surface-alt); border-radius: var(--radius); }
 .article-share { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
 
+/* Newsletter */
+.newsletter-box { margin-top: 2.5rem; padding: 1.5rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); }
+.newsletter-box h2 { font-size: 1.25rem; }
+.newsletter-box p { color: var(--text-muted); }
+.newsletter-row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.newsletter-row input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+}
+.newsletter-types { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 0.75rem; }
+.newsletter-types label { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 36px; cursor: pointer; }
+.newsletter-types input, .newsletter-action input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
+.newsletter-action { margin-bottom: 1.5rem; }
+.newsletter-action .choices label { display: flex; align-items: center; gap: 0.5rem; min-height: 40px; }
+.newsletter-leave { margin-top: 2rem; color: var(--text-muted); }
+
 /* Confort de lecture des textes longs */
 .prose { font-size: 1.075rem; line-height: 1.75; overflow-wrap: break-word; }
 .prose > :first-child { margin-top: 0; }

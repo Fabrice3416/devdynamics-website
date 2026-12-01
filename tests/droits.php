@@ -79,6 +79,7 @@ foreach ($routes as $route => $middleware) {
 
 // Les decisions sur un article restent a l'admin
 check('publier, renvoyer, masquer : admin seulement', ($routes['PUT /blog/articles/:id/status'] ?? null) === ['adminMiddleware']);
+check('newsletter : admin seulement', ($routes['POST /newsletter/articles/:id/send'] ?? null) === ['adminMiddleware'] && ($routes['GET /newsletter'] ?? null) === ['adminMiddleware'] && ($routes['DELETE /newsletter/subscribers/:id'] ?? null) === ['adminMiddleware']);
 check('comptes : admin seulement', ($routes['POST /auth/register'] ?? null) === ['adminMiddleware'] && ($routes['PUT /admin/users/:id/active'] ?? null) === ['adminMiddleware']);
 
 echo "\n" . ($failures ? "{$failures} echec(s) sur {$total}\n" : "Tout est bon ({$total} contrôles).\n");

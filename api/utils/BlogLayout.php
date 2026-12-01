@@ -109,3 +109,27 @@ function blog_card(array $post) {
         . ' <span aria-hidden="true">·</span> ' . (int) $post['reading_minutes'] . ' min de lecture</p>'
         . '<p>' . blog_e($post['summary']) . '</p></article>';
 }
+
+/**
+ * Formulaire d'inscription a la newsletter (CDC 19.2). Un simple POST vers
+ * blog/newsletter.php : il fonctionne sans JavaScript.
+ */
+function blog_newsletter_form() {
+    return '<aside class="newsletter-box" aria-labelledby="newsletter-title">
+          <h2 id="newsletter-title">Recevoir les nouveaux articles</h2>
+          <p>Un e-mail à chaque nouvel article, selon vos choix. Désinscription en un clic.</p>
+          <form class="newsletter-form" method="post" action="/blog/newsletter.php">
+            <input type="hidden" name="action" value="subscribe">
+            <div class="hp" aria-hidden="true"><label for="newsletter-website">Ne pas remplir</label><input type="text" id="newsletter-website" name="website" tabindex="-1" autocomplete="off"></div>
+            <div class="newsletter-row">
+              <label class="sr-only" for="newsletter-email">Votre adresse e-mail</label>
+              <input type="email" id="newsletter-email" name="email" maxlength="100" placeholder="Votre adresse e-mail" autocomplete="email" required>
+              <button type="submit" class="btn btn-primary">S\'abonner</button>
+            </div>
+            <div class="newsletter-types">
+              <label><input type="checkbox" name="actualite" value="1" checked> Actualités</label>
+              <label><input type="checkbox" name="tutoriel" value="1" checked> Tutoriels</label>
+            </div>
+          </form>
+        </aside>';
+}

@@ -7,8 +7,8 @@
   <title>Administration | DevDynamics</title>
   <link rel="icon" type="image/jpeg" href="../assets/images/new_icon_2.jpg">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css">
-  <link rel="stylesheet" href="../css/site.css?v=20">
-  <link rel="stylesheet" href="../css/pages/admin.css?v=20">
+  <link rel="stylesheet" href="../css/site.css?v=21">
+  <link rel="stylesheet" href="../css/pages/admin.css?v=21">
 </head>
 <body class="admin-page">
   <aside class="admin-sidebar" id="admin-sidebar" aria-label="Menu de l'administration">
@@ -18,6 +18,7 @@
     <nav class="sidebar-menu">
       <a href="#dashboard" class="menu-item active" data-page="dashboard"><i class="ti ti-layout-dashboard" aria-hidden="true"></i> Tableau de bord</a>
       <a href="#blog" class="menu-item" data-page="blog"><i class="ti ti-news" aria-hidden="true"></i> Blog <span class="menu-badge" id="blog-badge" hidden></span></a>
+      <a href="#newsletter" class="menu-item" data-page="newsletter"><i class="ti ti-mail-forward" aria-hidden="true"></i> Newsletter</a>
       <a href="#projects" class="menu-item" data-page="projects"><i class="ti ti-folders" aria-hidden="true"></i> Projets</a>
       <a href="#forms" class="menu-item" data-page="forms"><i class="ti ti-forms" aria-hidden="true"></i> Formulaires</a>
       <a href="#testimonials" class="menu-item" data-page="testimonials"><i class="ti ti-message-star" aria-hidden="true"></i> Témoignages</a>
@@ -130,6 +131,16 @@
 
           <div class="action-buttons article-actions" id="article-actions"></div>
         </div>
+      </section>
+
+      <section id="newsletter-page" class="page-content">
+        <div class="page-header">
+          <h2>Newsletter du blog</h2>
+        </div>
+        <p class="page-intro">Les visiteurs s'abonnent depuis le blog et confirment par e-mail. Un article part aux abonnés de son type quand tu cliques sur « Envoyer aux abonnés », dans la liste des articles.</p>
+        <div class="stat-grid" id="newsletter-stats"></div>
+        <h3 class="newsletter-heading">Abonnés</h3>
+        <div id="newsletter-list" class="table-container"></div>
       </section>
 
       <section id="account-page" class="page-content">
@@ -421,6 +432,24 @@
     </div>
   </div>
 
+  <div id="send-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title">Envoi aux abonnés</h2>
+        <button type="button" class="modal-close" id="send-close" aria-label="Fermer">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="send-title"></p>
+        <progress id="send-progress" max="1" value="0"></progress>
+        <p id="send-status" role="status" aria-live="polite"></p>
+        <p class="field-help">Garde cette page ouverte pendant l'envoi. Fermée, elle met l'envoi en pause ; « Reprendre l'envoi » le termine sans doublon.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="send-stop">Mettre en pause</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="project-modal" class="modal">
     <div class="modal-content">
       <div class="modal-header">
@@ -495,13 +524,14 @@
     </div>
   </div>
 
-  <script src="../js/api.js?v=20"></script>
-  <script src="../js/utils.js?v=20"></script>
-  <script src="../js/pages/admin-dashboard.js?v=20"></script>
-  <script src="../js/pages/admin-projects.js?v=20"></script>
-  <script src="../js/pages/admin-modules.js?v=20"></script>
-  <script src="../js/pages/admin-forms.js?v=20"></script>
-  <script src="../js/pages/admin-presence.js?v=20"></script>
-  <script src="../js/pages/admin-blog.js?v=20"></script>
+  <script src="../js/api.js?v=21"></script>
+  <script src="../js/utils.js?v=21"></script>
+  <script src="../js/pages/admin-dashboard.js?v=21"></script>
+  <script src="../js/pages/admin-projects.js?v=21"></script>
+  <script src="../js/pages/admin-modules.js?v=21"></script>
+  <script src="../js/pages/admin-forms.js?v=21"></script>
+  <script src="../js/pages/admin-presence.js?v=21"></script>
+  <script src="../js/pages/admin-blog.js?v=21"></script>
+  <script src="../js/pages/admin-newsletter.js?v=21"></script>
 </body>
 </html>

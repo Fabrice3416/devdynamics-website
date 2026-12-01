@@ -86,6 +86,8 @@ blog_page_start([
         </nav>
 <?php endif; ?>
 
+        <?= blog_newsletter_form() ?>
+
         <p class="blog-invite">Une idée d'article, une question sur un tutoriel ? <a href="/pages/contact.html">Écrivez-nous</a>.</p>
       </div>
     </section>

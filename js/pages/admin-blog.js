@@ -48,6 +48,15 @@ async function refreshBlogBadge() {
 
 // ---------- Liste ----------
 
+/** Après un envoi de newsletter : remet à jour la vue ouverte. */
+function refreshArticleViews() {
+  if (document.getElementById('blog-edit-view').hidden) {
+    if (document.getElementById('blog-page').classList.contains('active')) loadArticles();
+  } else if (currentArticle) {
+    renderArticleActions(currentArticle);
+  }
+}
+
 function showBlogList() {
   document.getElementById('blog-edit-view').hidden = true;
   document.getElementById('blog-list-view').hidden = false;
@@ -63,6 +72,8 @@ async function loadArticles() {
 
   try {
     const { data } = await api.request('/blog/articles');
+    // L'état des envois de la newsletter, pour le bouton de chaque article
+    if (admin && typeof fetchNewsletterState === 'function') await fetchNewsletterState();
     articlesById = Object.fromEntries(data.map(article => [article.id, article]));
     if (admin) updateBlogBadge(data.filter(article => article.state === 'submitted').length);
 
@@ -85,6 +96,7 @@ async function loadArticles() {
                 <div class="action-buttons">
                   <button class="btn btn-primary btn-sm" onclick="openArticle(${Number(article.id)})">${article.can_edit ? 'Ouvrir' : 'Lire'}</button>
                   ${article.visible ? `<a class="btn btn-secondary btn-sm" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>` : ''}
+                  ${admin && typeof newsletterControl === 'function' ? newsletterControl(article) : ''}
                   ${admin && ['published', 'scheduled'].includes(article.state) ? `<button class="btn btn-secondary btn-sm" onclick="setListArticleStatus(${Number(article.id)}, 'hidden')">Masquer du site</button>` : ''}
                   ${admin && article.state === 'hidden' ? `<button class="btn btn-secondary btn-sm" onclick="setListArticleStatus(${Number(article.id)}, 'published')">Réafficher</button>` : ''}
                   ${admin || article.can_edit ? `<button class="btn btn-secondary btn-sm" onclick="deleteArticle(${Number(article.id)})">Supprimer</button>` : ''}
@@ -254,6 +266,10 @@ function renderArticleActions(article) {
   // L'admin supprime dans tous les états ; un rédacteur, ses brouillons seulement
   if (article && (admin || editable)) {
     actions.push(button('Supprimer', `deleteArticle(${Number(article.id)})`));
+  }
+  if (admin && article && typeof newsletterControl === 'function') {
+    const control = newsletterControl(article, false);
+    if (control) actions.push(control);
   }
   if (article && article.visible) {
     actions.push(`<a class="btn btn-secondary" href="..${escapeHtml(article.url)}" target="_blank" rel="noopener">Voir sur le site</a>`);

@@ -13,6 +13,7 @@
 const PAGE_TITLES = {
   dashboard: 'Tableau de bord',
   blog: 'Blog',
+  newsletter: 'Newsletter',
   account: 'Mon compte',
   projects: 'Projets',
   forms: 'Formulaires',
@@ -40,6 +41,7 @@ function pageAllowed(page) {
 const PAGE_LOADERS = {
   dashboard: () => loadDashboard(),
   blog: () => loadArticles(),
+  newsletter: () => loadNewsletter(),
   account: () => loadAccount(),
   projects: () => loadProjects(),
   forms: () => loadForms(),
