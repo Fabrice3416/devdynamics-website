@@ -11,6 +11,10 @@
  * POST   /api/blog/articles/:id/submit - Soumettre a l'admin (redacteur)
  * PUT    /api/blog/articles/:id/status - Publier, programmer, renvoyer, masquer, depublier (admin)
  * DELETE /api/blog/articles/:id        - Supprimer
+ * GET    /api/blog/categories          - Categories, avec leur nombre d'articles
+ * POST   /api/blog/categories          - Ajouter une categorie (admin)
+ * PUT    /api/blog/categories/:id      - Renommer (admin)
+ * DELETE /api/blog/categories/:id      - Supprimer, si aucun article ne s'y trouve (admin)
  * POST   /api/blog/preview             - Apercu du contenu, converti comme sur le site
  *
  * Un redacteur ne voit que ses articles. Il les modifie tant qu'ils sont en
@@ -19,6 +23,7 @@
  */
 
 require_once __DIR__ . '/../utils/Blog.php';
+require_once __DIR__ . '/../utils/Newsletter.php';
 require_once __DIR__ . '/../utils/Mailer.php';
 
 const BLOG_EDITABLE_BY_AUTHOR = ['draft', 'returned'];
@@ -47,6 +52,7 @@ function blog_admin_row(array $row, $withContent = false) {
         'slug' => $row['slug'],
         'title' => $row['title'],
         'type' => $row['type'],
+        'type_label' => $row['category_name'] ?? $row['type'],
         'summary' => $row['summary'],
         'cover_url' => $row['cover_url'],
         'project_id' => $row['project_id'] === null ? null : (int) $row['project_id'],
@@ -72,10 +78,11 @@ function blog_admin_row(array $row, $withContent = false) {
     return $item;
 }
 
-const BLOG_ADMIN_SELECT = "SELECT a.*, COALESCE(u.full_name, a.author_name) AS author_name, p.name AS project_name
+const BLOG_ADMIN_SELECT = "SELECT a.*, COALESCE(u.full_name, a.author_name) AS author_name, p.name AS project_name, c.name AS category_name
     FROM blog_articles a
     LEFT JOIN users u ON u.id = a.author_id
-    LEFT JOIN projects p ON p.id = a.project_id";
+    LEFT JOIN projects p ON p.id = a.project_id
+    LEFT JOIN blog_categories c ON c.slug = a.type";
 
 /**
  * L'article demande, s'il est accessible a la personne connectee. Un
@@ -108,9 +115,9 @@ function blog_validate($db, array $body) {
     if (mb_strlen($title) > BLOG_TITLE_MAX) {
         return [null, 'Le titre dépasse ' . BLOG_TITLE_MAX . ' caractères'];
     }
-    $type = $body['type'] ?? 'actualite';
-    if (!is_string($type) || !isset(BLOG_TYPES[$type])) {
-        return [null, "Type d'article invalide"];
+    $type = $text('type');
+    if (!isset(Blog::categories($db)[$type])) {
+        return [null, "Cette catégorie n'existe pas : choisis-en une dans la liste"];
     }
     $summary = $text('summary');
     if (mb_strlen($summary) > BLOG_SUMMARY_MAX) {
@@ -192,6 +199,9 @@ $router->get('\/blog\/articles', function($params) use ($db) {
             ? $db->fetchAll(BLOG_ADMIN_SELECT . " ORDER BY a.status = 'submitted' DESC, a.updated_at DESC")
             : $db->fetchAll(BLOG_ADMIN_SELECT . " WHERE a.author_id = ? ORDER BY a.updated_at DESC", [getCurrentUser()['id']]);
     } catch (Exception $e) {
+        if (strpos($e->getMessage(), 'blog_categories') !== false) {
+            Response::error('Le blog demande le script api/sql/refonte_09_categories.sql', 409);
+        }
         if (strpos($e->getMessage(), 'blog_articles') !== false) {
             Response::error('Le blog demande le script api/sql/refonte_06_blog.sql', 409);
         }
@@ -258,7 +268,7 @@ $router->post('\/blog\/articles/:id/submit', function($params) use ($db) {
             getCurrentUser()['full_name'] . ' a soumis un article au DevDynamics Blog.',
             '',
             'Titre : ' . $article['title'],
-            'Type : ' . (BLOG_TYPES[$article['type']] ?? $article['type']),
+            'Catégorie : ' . ($article['category_name'] ?? $article['type']),
             '',
             $article['summary'],
             '',
@@ -364,6 +374,93 @@ $router->delete('\/blog\/articles/:id', function($params) use ($db) {
     $db->query("DELETE FROM blog_articles WHERE id = ?", [$article['id']]);
     Response::success(null, 'Article supprimé');
 }, ['editorMiddleware']);
+
+// ---------- Categories ----------
+
+/** Une autre categorie porte-t-elle deja ce nom ? Sans tenir compte des accents ni des majuscules. */
+function blog_category_name_taken($db, $name, $exceptId = 0) {
+    return (bool) $db->fetchOne("SELECT id FROM blog_categories WHERE name = ? AND id <> ? LIMIT 1", [$name, $exceptId]);
+}
+
+function blog_find_category($db, $id) {
+    $row = $db->fetchOne("SELECT * FROM blog_categories WHERE id = ? LIMIT 1", [(int) $id]);
+    if (!$row) {
+        Response::notFound('Catégorie introuvable');
+    }
+    return $row;
+}
+
+$router->get('\/blog\/categories', function($params) use ($db) {
+    $rows = $db->fetchAll(
+        "SELECT c.id, c.slug, c.name, c.plural, COUNT(a.id) AS articles
+         FROM blog_categories c LEFT JOIN blog_articles a ON a.type = c.slug
+         GROUP BY c.id, c.slug, c.name, c.plural ORDER BY c.id"
+    );
+    Response::success(array_map(fn($row) => ['id' => (int) $row['id'], 'articles' => (int) $row['articles']] + $row, $rows));
+}, ['editorMiddleware']);
+
+$router->post('\/blog\/categories', function($params) use ($db) {
+    [$values, $error] = Blog::validateCategory(Router::getBody());
+    if ($error !== null) {
+        Response::error($error, 400);
+    }
+    if (blog_category_name_taken($db, $values['name'])) {
+        Response::error('Cette catégorie existe déjà', 409);
+    }
+    // Une categorie renommee garde son adresse : elle peut donc etre deja prise
+    $existing = Blog::categories($db);
+    $base = text_slug($values['name'], 45);
+    // Un slug tout en chiffres deviendrait un nombre dans les tableaux de PHP
+    if (ctype_digit($base)) $base = "categorie-{$base}";
+    $slug = $base;
+    for ($n = 2; isset($existing[$slug]); $n++) {
+        $slug = "{$base}-{$n}";
+    }
+
+    $pdo = $db->getConnection();
+    $pdo->beginTransaction();
+    try {
+        $db->query("INSERT INTO blog_categories (slug, name, plural) VALUES (?, ?, ?)", [$slug, $values['name'], $values['plural']]);
+        $id = (int) $db->lastInsertId();
+        Newsletter::extendToNewCategory($db, $slug, count($existing));
+        $pdo->commit();
+    } catch (Exception $e) {
+        $pdo->rollBack();
+        Response::error("La catégorie n'a pas pu être ajoutée", 500);
+    }
+    Response::success(['id' => $id, 'slug' => $slug], 'Catégorie ajoutée', 201);
+}, ['adminMiddleware']);
+
+$router->put('\/blog\/categories/:id', function($params) use ($db) {
+    $category = blog_find_category($db, $params['id']);
+    [$values, $error] = Blog::validateCategory(Router::getBody());
+    if ($error !== null) {
+        Response::error($error, 400);
+    }
+    if (blog_category_name_taken($db, $values['name'], $category['id'])) {
+        Response::error('Une autre catégorie porte déjà ce nom', 409);
+    }
+    // Le slug ne bouge pas : les articles, les abonnes et les liens partages le suivent
+    $db->query("UPDATE blog_categories SET name = ?, plural = ? WHERE id = ?", [$values['name'], $values['plural'], $category['id']]);
+    Response::success(null, 'Catégorie renommée');
+}, ['adminMiddleware']);
+
+$router->delete('\/blog\/categories/:id', function($params) use ($db) {
+    $category = blog_find_category($db, $params['id']);
+    if (count(Blog::categories($db)) <= 1) {
+        Response::error('Le blog a besoin d\'au moins une catégorie', 409);
+    }
+    // Le controle est dans la requete : un article cree au meme instant ne
+    // se retrouve pas sans categorie
+    $deleted = $db->query(
+        "DELETE FROM blog_categories WHERE id = ? AND NOT EXISTS (SELECT 1 FROM blog_articles WHERE type = ?)",
+        [$category['id'], $category['slug']]
+    );
+    if ($deleted->rowCount() === 0) {
+        Response::error('Des articles sont dans cette catégorie : change leur catégorie avant de la supprimer', 409);
+    }
+    Response::success(null, 'Catégorie supprimée');
+}, ['adminMiddleware']);
 
 $router->post('\/blog\/preview', function($params) use ($db) {
     $content = Router::getBody()['content'] ?? '';

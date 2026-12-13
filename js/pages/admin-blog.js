@@ -5,7 +5,6 @@
 // permises, pour ne pas proposer un bouton qui échouerait.
 // ============================================
 
-const ARTICLE_TYPES = { actualite: 'Actualité', tutoriel: 'Tutoriel' };
 const ARTICLE_STATES = {
   draft: ['Brouillon', 'secondary'],
   submitted: ['À valider', 'warning'],
@@ -19,6 +18,8 @@ let currentArticle = null;   // article ouvert (null : nouveau)
 let articlesById = {};       // articles de la liste affichée
 let articleDirty = false;
 let blogProjectsLoaded = false;
+let blogCategories = [];     // catégories, dans l'ordre de création
+let editedCategory = null;   // catégorie en cours de renommage (null : ajout)
 
 function isBlogAdmin() {
   const user = getStorage('user');
@@ -69,6 +70,7 @@ async function loadArticles() {
   const container = document.getElementById('blog-list');
   container.textContent = 'Chargement…';
   const admin = isBlogAdmin();
+  document.querySelectorAll('[data-open-categories]').forEach(button => { button.hidden = !admin; });
 
   try {
     const { data } = await api.request('/blog/articles');
@@ -84,12 +86,12 @@ async function loadArticles() {
 
     container.innerHTML = `
       <table class="table-stack">
-        <thead><tr><th>Titre</th><th>Type</th>${admin ? '<th>Auteur</th>' : ''}<th>État</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Titre</th><th>Catégorie</th>${admin ? '<th>Auteur</th>' : ''}<th>État</th><th>Actions</th></tr></thead>
         <tbody>
           ${data.map(article => `
             <tr>
               <td data-label="Titre">${escapeHtml(article.title)}</td>
-              <td data-label="Type">${ARTICLE_TYPES[article.type] || escapeHtml(article.type)}</td>
+              <td data-label="Catégorie">${escapeHtml(article.type_label)}</td>
               ${admin ? `<td data-label="Auteur">${escapeHtml(article.author_name)}</td>` : ''}
               <td data-label="État">${stateBadge(article)}${article.publish_label && ['scheduled', 'published'].includes(article.state) ? `<br><small>${escapeHtml(article.publish_label)}</small>` : ''}</td>
               <td>
@@ -107,6 +109,107 @@ async function loadArticles() {
       </table>`;
   } catch (error) {
     container.textContent = error.message || 'Lecture impossible. Recharge la page.';
+  }
+}
+
+// ---------- Catégories ----------
+
+/** Relit les catégories et remplit la liste de l'éditeur, sans perdre le choix en cours. */
+async function loadCategories() {
+  blogCategories = (await api.request('/blog/categories')).data;
+  const select = document.getElementById('article-type');
+  const selected = select.value;
+  select.innerHTML = blogCategories.map(category =>
+    `<option value="${escapeHtml(category.slug)}">${escapeHtml(category.name)}</option>`).join('');
+  if (blogCategories.some(category => category.slug === selected)) select.value = selected;
+}
+
+function renderCategories() {
+  document.getElementById('categories-list').innerHTML = `
+    <table class="table-stack">
+      <thead><tr><th>Nom</th><th>Pluriel</th><th>Articles</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${blogCategories.map(category => `
+          <tr>
+            <td data-label="Nom">${escapeHtml(category.name)}</td>
+            <td data-label="Pluriel">${escapeHtml(category.plural)}</td>
+            <td data-label="Articles">${Number(category.articles)}</td>
+            <td>
+              <div class="action-buttons">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="editCategory(${Number(category.id)})">Renommer</button>
+                ${Number(category.articles) === 0 && blogCategories.length > 1 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="deleteCategory(${Number(category.id)})">Supprimer</button>` : ''}
+              </div>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+/** Remet le formulaire en ajout, ou le remplit pour renommer. */
+function editCategory(id) {
+  editedCategory = blogCategories.find(category => category.id === id) || null;
+  const form = document.getElementById('category-form');
+  form.reset();
+  if (editedCategory) {
+    form.elements.name.value = editedCategory.name;
+    form.elements.plural.value = editedCategory.plural;
+  }
+  document.getElementById('category-form-title').textContent = editedCategory ? `Renommer « ${editedCategory.name} »` : 'Ajouter une catégorie';
+  document.getElementById('category-save').textContent = editedCategory ? 'Enregistrer' : 'Ajouter';
+  document.getElementById('category-cancel').hidden = !editedCategory;
+  form.elements.name.focus();
+}
+
+async function openCategories() {
+  try {
+    await loadCategories();
+  } catch (error) {
+    alert(error.message || 'Les catégories ne peuvent pas être lues pour le moment.');
+    return;
+  }
+  renderCategories();
+  openModal('categories-modal');
+  editCategory(null);
+}
+
+/** Après un changement : la fenêtre, la liste de l'éditeur et celle des articles suivent. */
+async function refreshCategories() {
+  await loadCategories();
+  renderCategories();
+  editCategory(null);
+  if (document.getElementById('blog-edit-view').hidden) loadArticles();
+}
+
+async function saveCategory(form) {
+  const renamed = editedCategory;
+  const body = JSON.stringify({ name: form.elements.name.value, plural: form.elements.plural.value });
+  try {
+    const response = renamed
+      ? await api.request(`/blog/categories/${renamed.id}`, { method: 'PUT', body })
+      : await api.request('/blog/categories', { method: 'POST', body });
+    showNotification(response.message, 'success');
+    await refreshCategories();
+    // Ajoutée depuis l'éditeur : c'est pour l'article ouvert
+    const editing = !document.getElementById('blog-edit-view').hidden;
+    if (!renamed && editing) {
+      document.getElementById('article-type').value = response.data.slug;
+      articleDirty = true;
+      closeModal('categories-modal');
+    }
+  } catch (error) {
+    alert(error.message || "L'enregistrement a échoué.");
+  }
+}
+
+async function deleteCategory(id) {
+  const category = blogCategories.find(item => item.id === id);
+  if (!confirm(`Supprimer la catégorie « ${category.name} » ? Les abonnés de la newsletter qui l'avaient choisie ne l'auront plus dans leurs choix.`)) return;
+  try {
+    const response = await api.request(`/blog/categories/${id}`, { method: 'DELETE' });
+    showNotification(response.message, 'success');
+    await refreshCategories();
+  } catch (error) {
+    alert(error.message || 'La suppression a échoué.');
   }
 }
 
@@ -180,6 +283,12 @@ async function openArticle(id) {
       return;
     }
   }
+  try {
+    await loadCategories();
+  } catch (error) {
+    alert(error.message || 'Les catégories ne peuvent pas être lues pour le moment.');
+    return;
+  }
   await loadBlogProjects();
 
   currentArticle = article;
@@ -189,7 +298,7 @@ async function openArticle(id) {
   form.dataset.readonly = editable ? '0' : '1';
 
   form.elements.title.value = article ? article.title : '';
-  form.elements.type.value = article ? article.type : 'actualite';
+  if (article) form.elements.type.value = article.type;
   form.elements.project_id.value = article && article.project_id ? String(article.project_id) : '';
   form.elements.summary.value = article ? article.summary : '';
   form.elements.content.value = article ? article.content : '';
@@ -503,6 +612,12 @@ document.getElementById('article-cover-remove').addEventListener('click', () => 
 
 // ---------- Démarrage ----------
 
+document.querySelectorAll('[data-open-categories]').forEach(button => button.addEventListener('click', openCategories));
+document.getElementById('category-cancel').addEventListener('click', () => editCategory(null));
+document.getElementById('category-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveCategory(event.target);
+});
 document.getElementById('add-article-btn').addEventListener('click', () => openArticle(null));
 document.getElementById('blog-back').addEventListener('click', () => {
   if (articleDirty && !confirm('Des modifications ne sont pas enregistrées. Les abandonner ?')) return;

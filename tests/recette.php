@@ -521,29 +521,36 @@ function page($method, $path, $form = null) {
     preg_match('#^HTTP/\S+ (\d+)#', $http_response_header[0] ?? '', $m);
     return ['status' => (int) ($m[1] ?? 0), 'body' => (string) $body, 'raw' => (string) $body];
 }
+function choices_of($email) {
+    return (string) sql("SELECT GROUP_CONCAT(c.category ORDER BY c.category) FROM newsletter_choices c JOIN newsletter_subscribers s ON s.id = c.subscriber_id WHERE s.email = ?", [$email])->fetchColumn();
+}
+function add_subscriber($email, $status, array $categories) {
+    sql("INSERT INTO newsletter_subscribers (email, status, token, confirmed_at) VALUES (?, ?, ?, UTC_TIMESTAMP())", [$email, $status, bin2hex(random_bytes(32))]);
+    foreach ($categories as $category) sql("INSERT INTO newsletter_choices SELECT id, ? FROM newsletter_subscribers WHERE email = ?", [$category, $email]);
+}
 function token_in($text) { preg_match('/[?&]t=([a-f0-9]{64})/', $text, $m); return $m[1] ?? null; }
 
 check('serveur SMTP d\'essai indiqué', $sinkDir && is_dir($sinkDir), 'dossier en 5e argument');
 clear_mails();
 $blogPage = file_get_contents("{$base}/blog/");
-check('formulaire sur la page du blog', str_contains($blogPage, 'action="/blog/newsletter.php"') && str_contains($blogPage, 'name="tutoriel"'));
+check('formulaire sur la page du blog', str_contains($blogPage, 'action="/blog/newsletter.php"') && str_contains($blogPage, 'name="categories[]" value="tutoriel"'));
 
-status_is('adresse invalide', page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'x', 'actualite' => 1]), 400);
+status_is('adresse invalide', page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'x', 'categories' => ['actualite']]), 400);
 status_is('aucun type coché', page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'lea@recette.test']), 400);
-status_is('robot (champ piège) : même réponse', page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'robot@recette.test', 'tutoriel' => 1, 'website' => 'x']), 200);
+status_is('robot (champ piège) : même réponse', page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'robot@recette.test', 'categories' => ['tutoriel'], 'website' => 'x']), 200);
 check('robot : rien en base ni envoyé', !sql("SELECT id FROM newsletter_subscribers WHERE email = 'robot@recette.test'")->fetch() && mails() === []);
 
-$sub = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => ' Lea@Recette.TEST ', 'tutoriel' => 1]);
+$sub = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => ' Lea@Recette.TEST ', 'categories' => ['tutoriel']]);
 status_is('inscription', $sub, 200);
 check('page « vérifiez votre boîte »', str_contains($sub['body'], 'Vérifiez votre boîte e-mail'));
 $row = sql("SELECT * FROM newsletter_subscribers WHERE email = 'lea@recette.test'")->fetch(PDO::FETCH_ASSOC);
-check('en attente, tutoriels seulement', $row && $row['status'] === 'pending' && (int) $row['wants_tutoriel'] === 1 && (int) $row['wants_actualite'] === 0, $row);
+check('en attente, tutoriels seulement', $row && $row['status'] === 'pending' && choices_of('lea@recette.test') === 'tutoriel', $row);
 $sent = mails();
 check('e-mail de confirmation envoyé', count($sent) === 1 && $sent[0]['to'] === 'lea@recette.test' && str_contains($sent[0]['subject'], 'Confirmez'), $sent);
 $leaToken = token_in($sent[0]['body'] ?? '');
 check('lien de confirmation valable', $leaToken === $row['token'], $sent[0]['body'] ?? '');
 
-page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'lea@recette.test', 'tutoriel' => 1]);
+page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'lea@recette.test', 'categories' => ['tutoriel']]);
 check('seconde demande rapprochée : pas de second e-mail', count(mails()) === 1);
 
 $view = page('GET', "/blog/newsletter.php?action=confirm&t={$leaToken}");
@@ -554,7 +561,7 @@ check('abonnement actif', sql("SELECT status FROM newsletter_subscribers WHERE e
 status_is('lien inconnu', page('GET', '/blog/newsletter.php?action=confirm&t=' . str_repeat('0', 64)), 404);
 
 // Confirmation trop tardive
-page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'tard@recette.test', 'actualite' => 1]);
+page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'tard@recette.test', 'categories' => ['actualite']]);
 $tard = sql("SELECT token FROM newsletter_subscribers WHERE email = 'tard@recette.test'")->fetchColumn();
 sql("UPDATE newsletter_subscribers SET confirm_expires_at = UTC_TIMESTAMP() - INTERVAL 1 SECOND WHERE email = 'tard@recette.test'");
 status_is('lien de confirmation expiré', page('POST', '/blog/newsletter.php', ['action' => 'confirm', 't' => $tard]), 410);
@@ -562,19 +569,19 @@ status_is('lien de confirmation expiré', page('POST', '/blog/newsletter.php', [
 // Deja abonne : la meme reponse, et un e-mail pour gerer ses choix
 sql("UPDATE newsletter_subscribers SET confirm_sent_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE email = 'lea@recette.test'");
 clear_mails();
-$again = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'lea@recette.test', 'actualite' => 1]);
+$again = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'lea@recette.test', 'categories' => ['actualite']]);
 check('déjà abonnée : même réponse', str_contains($again['body'], 'Vérifiez votre boîte e-mail'));
-check('ses choix ne changent pas sans elle', sql("SELECT wants_actualite FROM newsletter_subscribers WHERE email = 'lea@recette.test'")->fetchColumn() == 0);
+check('ses choix ne changent pas sans elle', choices_of('lea@recette.test') === 'tutoriel');
 check('elle reçoit le lien pour gérer ses choix', count(mails()) === 1 && str_contains(mails()[0]['body'], 'déjà abonnée') && token_in(mails()[0]['body']) === $leaToken);
 
 section('Newsletter : choix et désinscription');
 $manage = page('GET', "/blog/newsletter.php?t={$leaToken}");
 check('page de gestion', $manage['status'] === 200 && str_contains($manage['body'], 'Enregistrer mes choix'));
 status_is('aucun choix', page('POST', '/blog/newsletter.php', ['action' => 'preferences', 't' => $leaToken]), 400);
-status_is('ajouter les actualités', page('POST', '/blog/newsletter.php', ['action' => 'preferences', 't' => $leaToken, 'actualite' => 1, 'tutoriel' => 1]), 200);
-check('choix enregistrés', sql("SELECT wants_actualite + wants_tutoriel FROM newsletter_subscribers WHERE email = 'lea@recette.test'")->fetchColumn() == 2);
+status_is('ajouter les actualités', page('POST', '/blog/newsletter.php', ['action' => 'preferences', 't' => $leaToken, 'categories' => ['actualite', 'tutoriel']]), 200);
+check('choix enregistrés', choices_of('lea@recette.test') === 'actualite,tutoriel');
 
-page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'partir@recette.test', 'tutoriel' => 1]);
+page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => 'partir@recette.test', 'categories' => ['tutoriel']]);
 $partir = sql("SELECT token FROM newsletter_subscribers WHERE email = 'partir@recette.test'")->fetchColumn();
 page('POST', '/blog/newsletter.php', ['action' => 'confirm', 't' => $partir]);
 $view = page('GET', "/blog/newsletter.php?action=unsubscribe&t={$partir}");
@@ -585,16 +592,16 @@ check('désinscription en un clic d\'une messagerie', $oneClick['status'] === 20
 section('Newsletter : envoi');
 // Abonnes poses directement : le formulaire est limite a 5 demandes par heure
 for ($i = 1; $i <= 22; $i++) {
-    sql("INSERT INTO newsletter_subscribers (email, wants_actualite, wants_tutoriel, status, token, confirmed_at) VALUES (?, 0, 1, 'active', ?, UTC_TIMESTAMP())", ["tuto{$i}@recette.test", bin2hex(random_bytes(32))]);
+    add_subscriber("tuto{$i}@recette.test", 'active', ['tutoriel']);
 }
-sql("INSERT INTO newsletter_subscribers (email, wants_actualite, wants_tutoriel, status, token) VALUES ('actu@recette.test', 1, 0, 'active', ?)", [bin2hex(random_bytes(32))]);
-sql("INSERT INTO newsletter_subscribers (email, wants_actualite, wants_tutoriel, status, token) VALUES ('attente@recette.test', 1, 1, 'pending', ?)", [bin2hex(random_bytes(32))]);
-sql("INSERT INTO newsletter_subscribers (email, wants_actualite, wants_tutoriel, status, token) VALUES ('echec@recette.test', 0, 1, 'active', ?)", [bin2hex(random_bytes(32))]);
+add_subscriber('actu@recette.test', 'active', ['actualite']);
+add_subscriber('attente@recette.test', 'pending', ['actualite', 'tutoriel']);
+add_subscriber('echec@recette.test', 'active', ['tutoriel']);
 // Destinataires attendus : lea (les deux), tuto1..22, echec (refuse par le serveur) = 24
 $expected = 24;
 
 $overview = data(req('GET', '/newsletter', null, $token));
-check('chiffres de l\'admin', $overview['counts']['tutoriel'] === $expected && $overview['counts']['active'] === 25 && $overview['counts']['pending'] >= 1, $overview['counts']);
+check('chiffres de l\'admin', array_column($overview['categories'], 'subscribers', 'slug')['tutoriel'] === $expected && $overview['counts']['active'] === 25 && $overview['counts']['pending'] >= 1, $overview['counts']);
 check('le jeton des abonnés ne sort pas', !str_contains(json_encode($overview), $leaToken));
 $limit = (int) $env['NEWSLETTER_DAILY_LIMIT'];
 check('plafond lu dans api/.env', $overview['daily_limit'] === $limit && $limit < $expected, $overview);
@@ -639,6 +646,39 @@ check('un article ne part qu\'une fois', data($again)['status'] === 'done' && ma
 $sends = data(req('GET', '/newsletter', null, $token))['sends'];
 check('état de l\'envoi dans l\'admin', ($sends[0]['article_id'] ?? null) === $nid && $sends[0]['sent'] === $expected - 1 && $sends[0]['failed'] === 1, $sends);
 
+section('Catégories');
+status_is('liste lue par un rédacteur', req('GET', '/blog/categories', null, $otoken), 200);
+status_is('ajout refusé à un rédacteur', req('POST', '/blog/categories', ['name' => 'Pirate'], $otoken), 403);
+status_is('nom vide', req('POST', '/blog/categories', ['name' => ' '], $token), 400);
+status_is('déjà prise, sans égard aux accents', req('POST', '/blog/categories', ['name' => 'actualite'], $token), 409);
+$new = req('POST', '/blog/categories', ['name' => 'Événement <b>', 'plural' => 'Événements'], $token);
+status_is('ajout', $new, 201);
+$cid = (int) data($new)['id'];
+check('adresse de la catégorie', data($new)['slug'] === 'evenement-b', $new['raw']);
+check('qui recevait tout la reçoit aussi, en attente compris', choices_of('lea@recette.test') === 'actualite,evenement-b,tutoriel' && choices_of('attente@recette.test') === 'actualite,evenement-b,tutoriel');
+check('qui avait choisi ne change pas', choices_of('tuto1@recette.test') === 'tutoriel' && choices_of('partir@recette.test') === 'tutoriel');
+status_is('article dans une catégorie inconnue', req('POST', '/blog/articles', ['title' => 'X', 'type' => 'inconnue'], $token), 400);
+$ev = (int) data(req('POST', '/blog/articles', ['title' => 'Journée portes ouvertes', 'type' => 'evenement-b', 'summary' => 'R', 'content' => 'C'], $token))['id'];
+req('PUT', "/blog/articles/{$ev}/status", ['status' => 'published'], $token);
+$list = page('GET', '/blog/?type=evenement-b')['body'];
+check('filtre, carte et formulaire du blog', str_contains($list, 'Journée portes ouvertes') && str_contains($list, 'Événement &lt;b&gt;') && str_contains($list, 'value="evenement-b"') && !str_contains($list, 'Événement <b>'));
+check('page de l\'article', str_contains(page('GET', '/blog/journee-portes-ouvertes')['body'], '/blog/?type=evenement-b">Événements</a>'));
+clear_mails();
+$batch = data(req('POST', "/newsletter/articles/{$ev}/send", null, $token));
+check('envoi aux seuls abonnés de la catégorie', $batch['status'] === 'done' && array_column(mails(), 'to') === ['lea@recette.test'] && str_contains(mails()[0]['body'], '« Événements »'), $batch);
+status_is('renommer', req('PUT', "/blog/categories/{$cid}", ['name' => 'Rencontre', 'plural' => 'Rencontres'], $token), 200);
+check('l\'article suit, l\'adresse reste', str_contains(page('GET', '/blog/?type=evenement-b')['body'], '>Rencontre</span>'));
+status_is('renommer avec un nom pris', req('PUT', "/blog/categories/{$cid}", ['name' => 'Tutoriel'], $token), 409);
+status_is('garder son propre nom', req('PUT', "/blog/categories/{$cid}", ['name' => 'Rencontre'], $token), 200);
+status_is('suppression refusée : un article s\'y trouve', req('DELETE', "/blog/categories/{$cid}", null, $token), 409);
+req('DELETE', "/blog/articles/{$ev}", null, $token);
+$twin = data(req('POST', '/blog/categories', ['name' => 'Événement b'], $token));
+check('adresse déjà prise : numérotée', $twin['slug'] === 'evenement-b-2', $twin);
+status_is('supprimer la jumelle', req('DELETE', "/blog/categories/{$twin['id']}", null, $token), 200);
+status_is('suppression d\'une catégorie vide', req('DELETE', "/blog/categories/{$cid}", null, $token), 200);
+check('elle quitte les choix des abonnés', choices_of('lea@recette.test') === 'actualite,tutoriel');
+status_is('catégorie introuvable', req('DELETE', "/blog/categories/{$cid}", null, $token), 404);
+
 $actuId = (int) sql("SELECT id FROM newsletter_subscribers WHERE email = 'actu@recette.test'")->fetchColumn();
 status_is('retirer un abonné', req('DELETE', "/newsletter/subscribers/{$actuId}", null, $token), 200);
 check('ses données sont effacées', !sql("SELECT id FROM newsletter_subscribers WHERE id = ?", [$actuId])->fetch());
@@ -647,7 +687,7 @@ check('l\'historique d\'envoi part avec l\'article', (int) sql("SELECT COUNT(*) 
 
 $limited = null;
 for ($i = 0; $i < 6; $i++) {
-    $limited = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => "flot{$i}@recette.test", 'tutoriel' => 1]);
+    $limited = page('POST', '/blog/newsletter.php', ['action' => 'subscribe', 'email' => "flot{$i}@recette.test", 'categories' => ['tutoriel']]);
     if ($limited['status'] === 429) break;
 }
 check('limite d\'inscriptions par heure', $limited['status'] === 429, $limited['status']);

@@ -105,6 +105,16 @@ check('accents et ponctuation', Blog::slug('Créer son premier site : HTML & CSS
 check('longueur bornée sans tiret final', strlen(Blog::slug(str_repeat('abc ', 60))) <= 120 && substr(Blog::slug(str_repeat('abc ', 60)), -1) !== '-');
 check('titre sans lettre : vide', Blog::slug('!!!') === '');
 
+// ---------- Catégories ----------
+
+section('Catégories');
+
+check('espaces et retours à la ligne nettoyés', Blog::validateCategory(['name' => "  Vie \n associative ", 'plural' => '']) === [['name' => 'Vie associative', 'plural' => 'Vie associative'], null]);
+check('pluriel gardé', Blog::validateCategory(['name' => 'Événement', 'plural' => 'Événements'])[0]['plural'] === 'Événements');
+foreach (['vide' => '', 'sans lettre' => '!!!', 'non textuel' => ['x'], 'trop long' => str_repeat('a', 61)] as $cas => $nom) {
+    check("nom {$cas} refusé", Blog::validateCategory(['name' => $nom])[0] === null);
+}
+
 // ---------- Heure d'Haïti ----------
 
 section('Heure d\'Haïti');

@@ -49,6 +49,7 @@ $PUBLIC = [
 $EDITOR = [
     'GET /blog/articles', 'GET /blog/articles/:id', 'POST /blog/articles', 'PUT /blog/articles/:id',
     'POST /blog/articles/:id/submit', 'DELETE /blog/articles/:id', 'POST /blog/preview',
+    'GET /blog/categories',
     'POST /uploads',
 ];
 $CONNECTED = ['PUT /auth/password'];
@@ -80,6 +81,7 @@ foreach ($routes as $route => $middleware) {
 // Les decisions sur un article restent a l'admin
 check('publier, renvoyer, masquer : admin seulement', ($routes['PUT /blog/articles/:id/status'] ?? null) === ['adminMiddleware']);
 check('newsletter : admin seulement', ($routes['POST /newsletter/articles/:id/send'] ?? null) === ['adminMiddleware'] && ($routes['GET /newsletter'] ?? null) === ['adminMiddleware'] && ($routes['DELETE /newsletter/subscribers/:id'] ?? null) === ['adminMiddleware']);
+check('ajouter, renommer, supprimer une catégorie : admin seulement', array_map(fn($r) => $routes[$r] ?? null, ['POST /blog/categories', 'PUT /blog/categories/:id', 'DELETE /blog/categories/:id']) === array_fill(0, 3, ['adminMiddleware']));
 check('comptes : admin seulement', ($routes['POST /auth/register'] ?? null) === ['adminMiddleware'] && ($routes['PUT /admin/users/:id/active'] ?? null) === ['adminMiddleware']);
 
 echo "\n" . ($failures ? "{$failures} echec(s) sur {$total}\n" : "Tout est bon ({$total} contrôles).\n");

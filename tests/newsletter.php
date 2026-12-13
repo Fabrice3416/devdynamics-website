@@ -33,12 +33,12 @@ check('adresse invalide refusée', Newsletter::normalizeEmail('pas-une-adresse')
 check('adresse trop longue refusée', Newsletter::normalizeEmail(str_repeat('a', 95) . '@b.org') === null);
 check('valeur non textuelle refusée', Newsletter::normalizeEmail(['a@b.org']) === null);
 
-echo "== Types\n";
-check('deux types', Newsletter::types(['actualite' => '1', 'tutoriel' => '1']) === ['actualite', 'tutoriel']);
-check('un type', Newsletter::types(['tutoriel' => '1']) === ['tutoriel']);
-check('type inconnu ignoré', Newsletter::types(['autre' => '1']) === []);
-check('libellé à deux types', Newsletter::typesLabel(['actualite', 'tutoriel']) === 'actualités et tutoriels');
-check('types d\'un abonné', Newsletter::subscriberTypes(['wants_actualite' => '0', 'wants_tutoriel' => '1']) === ['tutoriel']);
+echo "== Catégories\n";
+$categories = ['actualite' => ['plural' => 'Actualités'], 'tutoriel' => ['plural' => 'Tutoriels'], 'evenement' => ['plural' => 'Événements']];
+check('plusieurs, dans l\'ordre du blog', Newsletter::picked(['categories' => ['evenement', 'actualite']], $categories) === ['actualite', 'evenement']);
+check('catégorie inconnue ignorée', Newsletter::picked(['categories' => ['autre']], $categories) === []);
+check('saisie mal formée ignorée', Newsletter::picked(['categories' => 'tutoriel'], $categories) === [] && Newsletter::picked(['categories' => [['tutoriel']]], $categories) === [] && Newsletter::picked([], $categories) === []);
+check('libellés', Newsletter::labels(['actualite', 'evenement'], $categories) === 'Actualités, Événements');
 
 echo "== Liens\n";
 $token = str_repeat('ab', 32);
@@ -58,13 +58,13 @@ check('jeton non textuel', Newsletter::findByToken(null, ['a']) === null);
 
 echo "== E-mail d'un article\n";
 $body = Newsletter::articleBody(
-    ['title' => 'Créer sa page', 'type' => 'tutoriel', 'summary' => 'Un résumé.', 'slug' => 'creer-sa-page'],
-    ['token' => $token, 'wants_actualite' => 0, 'wants_tutoriel' => 1]
+    ['title' => 'Créer sa page', 'type' => 'tutoriel', 'category_name' => 'Tutoriel', 'category_plural' => 'Tutoriels', 'summary' => 'Un résumé.', 'slug' => 'creer-sa-page'],
+    ['token' => $token]
 );
-check('titre, type et résumé', str_contains($body, 'Créer sa page') && str_contains($body, '(Tutoriel)') && str_contains($body, 'Un résumé.'));
+check('titre, catégorie et résumé', str_contains($body, 'Créer sa page') && str_contains($body, '(Tutoriel)') && str_contains($body, 'Un résumé.'));
 check('lien vers l\'article', str_contains($body, 'https://dev-dynamics.org/blog/creer-sa-page'));
 check('lien de désinscription', str_contains($body, 'Se désabonner : ' . Newsletter::link($token, 'unsubscribe')));
-check('rappel de ce que la personne reçoit', str_contains($body, 'abonné(e) aux tutoriels'));
+check('rappel de ce que la personne reçoit', str_contains($body, 'abonné(e) à la catégorie « Tutoriels »'));
 check('texte simple, sans HTML', !preg_match('/<[a-z]/i', $body));
 
 echo "== Plafond\n";

@@ -261,6 +261,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .blog-note strong { display: block; margin-bottom: 0.25rem; }
 
 .article-form { max-width: 60rem; }
+.category-add { margin-top: 0.5rem; }
+.category-form { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.category-form h3 { margin-bottom: 0.75rem; font-size: 1.05rem; }
 .article-form-row { display: grid; gap: 0 1rem; }
 @media (min-width: 768px) { .article-form-row { grid-template-columns: 1fr 2fr; } }
 .article-cover-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }

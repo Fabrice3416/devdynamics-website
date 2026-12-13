@@ -38,18 +38,47 @@ class Newsletter {
         return (strlen($email) <= 100 && filter_var($email, FILTER_VALIDATE_EMAIL)) ? $email : null;
     }
 
-    /** Les types choisis, parmi ceux du blog. */
-    public static function types(array $input) {
-        return array_values(array_filter(array_keys(BLOG_TYPES), fn($type) => !empty($input[$type])));
+    /** Les categories cochees (slugs), parmi celles du blog. */
+    public static function picked(array $input, array $categories) {
+        $picked = is_array($input['categories'] ?? null) ? $input['categories'] : [];
+        return array_values(array_filter(array_keys($categories), fn($slug) => in_array((string) $slug, $picked, true)));
     }
 
-    public static function typesLabel(array $types) {
-        $labels = ['actualite' => 'actualités', 'tutoriel' => 'tutoriels'];
-        return implode(' et ', array_map(fn($type) => $labels[$type], $types));
+    /** « Actualités, Tutoriels », pour les pages et les e-mails. */
+    public static function labels(array $slugs, array $categories) {
+        return implode(', ', array_map(fn($slug) => $categories[$slug]['plural'], $slugs)) ?: 'aucune catégorie';
     }
 
-    public static function subscriberTypes(array $row) {
-        return array_values(array_filter(array_keys(BLOG_TYPES), fn($type) => (int) $row["wants_{$type}"] === 1));
+    /** Les choix d'un abonne (slugs), dans l'ordre des categories. */
+    public static function choices($db, $subscriberId) {
+        return array_column($db->fetchAll(
+            "SELECT c.slug FROM newsletter_choices n JOIN blog_categories c ON c.slug = n.category WHERE n.subscriber_id = ? ORDER BY c.id",
+            [$subscriberId]
+        ), 'slug');
+    }
+
+    private static function saveChoices($db, $subscriberId, array $slugs) {
+        $db->query("DELETE FROM newsletter_choices WHERE subscriber_id = ?", [$subscriberId]);
+        foreach ($slugs as $slug) {
+            $db->query("INSERT IGNORE INTO newsletter_choices (subscriber_id, category) VALUES (?, ?)", [$subscriberId, $slug]);
+        }
+    }
+
+    /**
+     * Nouvelle categorie : seuls les abonnes qui recevaient deja tout la
+     * recoivent. Qui a decoche une categorie a fait un choix, on n'y touche pas.
+     * $before : nombre de categories avant l'ajout.
+     */
+    public static function extendToNewCategory($db, $slug, $before) {
+        $db->query(
+            "INSERT IGNORE INTO newsletter_choices (subscriber_id, category)
+             SELECT d.subscriber_id, ? FROM (
+                 SELECT n.subscriber_id FROM newsletter_choices n
+                 JOIN newsletter_subscribers s ON s.id = n.subscriber_id AND s.status IN ('active', 'pending')
+                 GROUP BY n.subscriber_id HAVING COUNT(*) = ?
+             ) d",
+            [$slug, (int) $before]
+        );
     }
 
     public static function link($token, $action = null) {
@@ -65,8 +94,9 @@ class Newsletter {
      * abonne deja actif, le lien pour modifier ses choix). Ne rend rien : la
      * reponse au visiteur est toujours la meme.
      */
-    public static function subscribe($db, $email, array $types) {
+    public static function subscribe($db, $email, array $picked) {
         $now = Blog::now();
+        $categories = Blog::categories($db);
         // Les inscriptions jamais confirmees s'effacent apres 7 jours (CDC 19.2)
         $db->query("DELETE FROM newsletter_subscribers WHERE status = 'pending' AND confirm_expires_at < ?", [$now]);
 
@@ -82,7 +112,7 @@ class Newsletter {
                 'Bonjour,',
                 '',
                 'Une inscription à la newsletter du DevDynamics Blog vient d\'être demandée pour cette adresse, qui est déjà abonnée.',
-                'Vous recevez les ' . self::typesLabel(self::subscriberTypes($row)) . '.',
+                'Vous recevez : ' . self::labels(self::choices($db, $row['id']), $categories) . '.',
                 '',
                 'Pour modifier vos choix ou vous désabonner :',
                 self::link($row['token']),
@@ -95,25 +125,29 @@ class Newsletter {
 
         $token = self::newToken();
         $expires = gmdate('Y-m-d H:i:s', strtotime($now . ' UTC') + NEWSLETTER_CONFIRM_SECONDS);
-        $values = [in_array('actualite', $types, true) ? 1 : 0, in_array('tutoriel', $types, true) ? 1 : 0, $token, $now, $expires];
+        $values = [$token, $now, $expires];
         if ($row) {
             $db->query(
-                "UPDATE newsletter_subscribers SET wants_actualite = ?, wants_tutoriel = ?, token = ?, confirm_sent_at = ?, confirm_expires_at = ?,
+                "UPDATE newsletter_subscribers SET token = ?, confirm_sent_at = ?, confirm_expires_at = ?,
                  status = 'pending', confirmed_at = NULL, unsubscribed_at = NULL WHERE id = ?",
                 array_merge($values, [$row['id']])
             );
+            $subscriberId = $row['id'];
         } else {
             $db->query(
-                "INSERT INTO newsletter_subscribers (wants_actualite, wants_tutoriel, token, confirm_sent_at, confirm_expires_at, email, status)
-                 VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+                "INSERT INTO newsletter_subscribers (token, confirm_sent_at, confirm_expires_at, email, status)
+                 VALUES (?, ?, ?, ?, 'pending')",
                 array_merge($values, [$email])
             );
+            $subscriberId = $db->lastInsertId();
         }
+        self::saveChoices($db, $subscriberId, $picked);
 
         self::sendOne($email, 'Confirmez votre abonnement au DevDynamics Blog', implode("\n", [
             'Bonjour,',
             '',
-            'Une inscription à la newsletter du DevDynamics Blog a été demandée pour cette adresse : les ' . self::typesLabel($types) . '.',
+            'Une inscription à la newsletter du DevDynamics Blog a été demandée pour cette adresse.',
+            'Vous recevrez : ' . self::labels($picked, $categories) . '.',
             'Pour la confirmer, ouvrez ce lien. Il est valable 7 jours :',
             '',
             self::link($token, 'confirm'),
@@ -157,13 +191,10 @@ class Newsletter {
         return true;
     }
 
-    public static function updateTypes($db, $token, array $types) {
+    public static function updateChoices($db, $token, array $picked) {
         $row = self::findByToken($db, $token);
-        if (!$row || $row['status'] !== 'active' || !$types) return false;
-        $db->query(
-            "UPDATE newsletter_subscribers SET wants_actualite = ?, wants_tutoriel = ? WHERE id = ?",
-            [in_array('actualite', $types, true) ? 1 : 0, in_array('tutoriel', $types, true) ? 1 : 0, $row['id']]
-        );
+        if (!$row || $row['status'] !== 'active' || !$picked) return false;
+        self::saveChoices($db, $row['id'], $picked);
         return true;
     }
 
@@ -177,10 +208,11 @@ class Newsletter {
         ];
     }
 
-    /** Texte simple (CDC 19.4) : titre, type, resume, lien, desinscription. */
+    /** Texte simple (CDC 19.4) : titre, categorie, resume, lien,
+     * desinscription. $article porte category_name et category_plural. */
     public static function articleBody(array $article, array $subscriber) {
         return implode("\n", [
-            'Nouvel article sur le DevDynamics Blog (' . (BLOG_TYPES[$article['type']] ?? 'Actualité') . ')',
+            'Nouvel article sur le DevDynamics Blog (' . $article['category_name'] . ')',
             '',
             $article['title'],
             '',
@@ -190,7 +222,7 @@ class Newsletter {
             Blog::siteUrl() . Blog::articleUrl($article['slug']),
             '',
             '--',
-            'Vous recevez cet e-mail car vous êtes abonné(e) aux ' . self::typesLabel(self::subscriberTypes($subscriber)) . ' du DevDynamics Blog.',
+            'Vous recevez cet e-mail car vous êtes abonné(e) à la catégorie « ' . $article['category_plural'] . ' » du DevDynamics Blog.',
             'Modifier vos choix : ' . self::link($subscriber['token']),
             'Se désabonner : ' . self::link($subscriber['token'], 'unsubscribe'),
         ]);

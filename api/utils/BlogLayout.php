@@ -114,10 +114,15 @@ function blog_card(array $post) {
  * Formulaire d'inscription a la newsletter (CDC 19.2). Un simple POST vers
  * blog/newsletter.php : il fonctionne sans JavaScript.
  */
-function blog_newsletter_form() {
+function blog_newsletter_form(array $categories) {
+    $choices = '';
+    foreach ($categories as $slug => $category) {
+        $choices .= '
+              <label><input type="checkbox" name="categories[]" value="' . blog_e($slug) . '" checked> ' . blog_e($category['plural']) . '</label>';
+    }
     return '<aside class="newsletter-box" aria-labelledby="newsletter-title">
           <h2 id="newsletter-title">Recevoir les nouveaux articles</h2>
-          <p>Un e-mail à chaque nouvel article, selon vos choix. Désinscription en un clic.</p>
+          <p>Un e-mail à chaque nouvel article, selon vos choix. En gardant tout coché, vous recevrez aussi les catégories à venir. Désinscription en un clic.</p>
           <form class="newsletter-form" method="post" action="/blog/newsletter.php">
             <input type="hidden" name="action" value="subscribe">
             <div class="hp" aria-hidden="true"><label for="newsletter-website">Ne pas remplir</label><input type="text" id="newsletter-website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -126,9 +131,7 @@ function blog_newsletter_form() {
               <input type="email" id="newsletter-email" name="email" maxlength="100" placeholder="Votre adresse e-mail" autocomplete="email" required>
               <button type="submit" class="btn btn-primary">S\'abonner</button>
             </div>
-            <div class="newsletter-types">
-              <label><input type="checkbox" name="actualite" value="1" checked> Actualités</label>
-              <label><input type="checkbox" name="tutoriel" value="1" checked> Tutoriels</label>
+            <div class="newsletter-types">' . $choices . '
             </div>
           </form>
         </aside>';

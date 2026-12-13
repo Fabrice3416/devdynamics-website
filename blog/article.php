@@ -23,6 +23,7 @@ if (!preg_match('/^[a-z0-9-]{1,140}$/', $slug)) {
 $db = blog_database();
 try {
     $post = Blog::findVisible($db, $slug);
+    $categories = Blog::categories($db);
 } catch (Exception $e) {
     error_log('blog/article : ' . $e->getMessage());
     blog_error_page(503, 'Blog indisponible', 'Cet article ne peut pas être affiché pour le moment. Réessayez dans un instant.');
@@ -52,7 +53,7 @@ blog_page_start([
             <ol>
               <li><a href="/index.html">Accueil</a></li>
               <li><a href="/blog/">Blog</a></li>
-              <li><a href="/blog/?type=<?= blog_e($post['type']) ?>"><?= blog_e($post['type_label']) ?>s</a></li>
+              <li><a href="/blog/?type=<?= blog_e(rawurlencode($post['type'])) ?>"><?= blog_e($post['type_plural']) ?></a></li>
             </ol>
           </nav>
           <span class="tag"><?= blog_e($post['type_label']) ?></span>
@@ -84,7 +85,7 @@ blog_page_start([
             <button type="button" class="btn btn-outline" data-copy-link="<?= blog_e($link) ?>" hidden><i class="ti ti-link" aria-hidden="true"></i> <span>Copier le lien</span></button>
           </div>
 
-          <?= blog_newsletter_form() ?>
+          <?= blog_newsletter_form($categories) ?>
 
           <p class="blog-invite">Une question, une remarque ? <a href="/pages/contact.html">Écrivez-nous</a>. <a href="/blog/">Tous les articles</a></p>
         </div>

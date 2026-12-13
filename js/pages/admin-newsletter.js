@@ -12,7 +12,6 @@ const SUBSCRIBER_STATUS = {
   pending: ['À confirmer', 'secondary'],
   unsubscribed: ['Désabonné', 'secondary']
 };
-const NEWSLETTER_TYPES = { actualite: 'Actualités', tutoriel: 'Tutoriels' };
 
 /** Relit les chiffres et l'état des envois. Rend null si la newsletter n'est pas prête. */
 async function fetchNewsletterState() {
@@ -56,15 +55,14 @@ async function loadNewsletter() {
     return;
   }
 
-  const { counts, subscribers } = newsletterState;
+  const { counts, categories, subscribers } = newsletterState;
   stats.innerHTML = [
     [counts.active, 'Abonnés actifs'],
-    [counts.actualite, 'Reçoivent les actualités'],
-    [counts.tutoriel, 'Reçoivent les tutoriels'],
+    ...categories.map(category => [category.subscribers, `Reçoivent : ${category.plural}`]),
     [counts.pending, 'En attente de confirmation'],
     [`${newsletterState.remaining_today} / ${newsletterState.daily_limit}`, 'Envois encore possibles sur 24 h']
   ].map(([value, label]) => `
-    <div class="stat-card"><span class="stat-value">${escapeHtml(value)}</span><span class="stat-label">${label}</span></div>`).join('');
+    <div class="stat-card"><span class="stat-value">${escapeHtml(value)}</span><span class="stat-label">${escapeHtml(label)}</span></div>`).join('');
 
   if (subscribers.length === 0) {
     list.innerHTML = '<p style="padding:1rem;">Aucun abonné pour le moment. Le formulaire est sur la page du blog et au bas de chaque article.</p>';
@@ -79,7 +77,7 @@ async function loadNewsletter() {
           return `
           <tr>
             <td data-label="E-mail">${escapeHtml(subscriber.email)}</td>
-            <td data-label="Reçoit">${subscriber.types.map(type => NEWSLETTER_TYPES[type]).join(', ')}</td>
+            <td data-label="Reçoit">${escapeHtml(subscriber.categories.join(', ')) || 'Rien'}</td>
             <td data-label="État"><span class="badge badge-${tone}">${label}</span></td>
             <td data-label="Depuis">${escapeHtml(subscriber.since_label)}</td>
             <td><button class="btn btn-secondary btn-sm" onclick="removeSubscriber(${Number(subscriber.id)})">Retirer</button></td>
@@ -118,13 +116,15 @@ async function startNewsletterSend(articleId) {
     alert('La newsletter ne peut pas être lue pour le moment.');
     return;
   }
-  const audience = newsletterState.counts[article.type];
+  const category = newsletterState.categories.find(item => item.slug === article.type);
+  const audience = category ? category.subscribers : 0;
+  const categoryName = category ? category.plural : article.type;
   const resuming = Boolean(newsletterSendOf(articleId));
   if (!resuming && audience === 0) {
-    alert(`Aucun abonné ne reçoit encore les ${NEWSLETTER_TYPES[article.type].toLowerCase()}.`);
+    alert(`Aucun abonné ne reçoit encore la catégorie « ${categoryName} ».`);
     return;
   }
-  if (!resuming && !confirm(`Envoyer « ${article.title} » aux ${audience} abonné(s) des ${NEWSLETTER_TYPES[article.type].toLowerCase()} ? Un article ne part qu'une fois.`)) return;
+  if (!resuming && !confirm(`Envoyer « ${article.title} » aux ${audience} abonné(s) de la catégorie « ${categoryName} » ? Un article ne part qu'une fois.`)) return;
 
   document.getElementById('send-title').textContent = `« ${article.title} »`;
   document.getElementById('send-status').textContent = 'Envoi en cours…';

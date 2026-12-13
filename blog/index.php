@@ -1,6 +1,6 @@
 <?php
 /**
- * /blog — la liste des articles publies, filtrable par type.
+ * /blog — la liste des articles publies, filtrable par categorie.
  * Produite par le serveur : lisible sans JavaScript et sur une connexion lente.
  */
 
@@ -15,10 +15,11 @@ const BLOG_PER_PAGE = 12;
 
 $db = blog_database();
 
-$type = isset($_GET['type']) && is_string($_GET['type']) && isset(BLOG_TYPES[$_GET['type']]) ? $_GET['type'] : null;
 $pageNumber = max(1, (int) ($_GET['page'] ?? 1));
 
 try {
+    $categories = Blog::categories($db);
+    $type = isset($_GET['type']) && is_string($_GET['type']) && isset($categories[$_GET['type']]) ? $_GET['type'] : null;
     $total = Blog::countVisible($db, ['type' => $type]);
     $posts = Blog::visible($db, ['type' => $type, 'limit' => BLOG_PER_PAGE, 'offset' => ($pageNumber - 1) * BLOG_PER_PAGE]);
 } catch (Exception $e) {
@@ -32,7 +33,7 @@ $query = function ($type, $page = 1) {
     return '/blog/' . ($params ? '?' . http_build_query($params) : '');
 };
 
-$title = $type ? BLOG_TYPES[$type] . 's | DevDynamics Blog' : 'DevDynamics Blog';
+$title = $type ? $categories[$type]['plural'] . ' | DevDynamics Blog' : 'DevDynamics Blog';
 blog_page_start([
     'title' => $title,
     'share_title' => 'DevDynamics Blog',
@@ -56,15 +57,15 @@ blog_page_start([
 
     <section class="section">
       <div class="container">
-        <nav class="filters" aria-label="Type d'article">
+        <nav class="filters" aria-label="Catégories">
           <a class="filter<?= $type === null ? ' is-active' : '' ?>" href="/blog/"<?= $type === null ? ' aria-current="page"' : '' ?>>Tout</a>
-<?php foreach (BLOG_TYPES as $key => $label): ?>
-          <a class="filter<?= $type === $key ? ' is-active' : '' ?>" href="<?= blog_e($query($key)) ?>"<?= $type === $key ? ' aria-current="page"' : '' ?>><?= blog_e($label) ?>s</a>
+<?php foreach ($categories as $key => $category): ?>
+          <a class="filter<?= $type === $key ? ' is-active' : '' ?>" href="<?= blog_e($query($key)) ?>"<?= $type === $key ? ' aria-current="page"' : '' ?>><?= blog_e($category['plural']) ?></a>
 <?php endforeach; ?>
         </nav>
 
 <?php if (!$posts): ?>
-        <p class="state-message"><?= $type ? 'Aucun article de ce type pour le moment.' : 'Aucun article pour le moment. Revenez bientôt.' ?></p>
+        <p class="state-message"><?= $type ? 'Aucun article dans cette catégorie pour le moment.' : 'Aucun article pour le moment. Revenez bientôt.' ?></p>
 <?php else: ?>
         <div class="grid">
 <?php foreach ($posts as $post): ?>
@@ -86,7 +87,7 @@ blog_page_start([
         </nav>
 <?php endif; ?>
 
-        <?= blog_newsletter_form() ?>
+        <?= blog_newsletter_form($categories) ?>
 
         <p class="blog-invite">Une idée d'article, une question sur un tutoriel ? <a href="/pages/contact.html">Écrivez-nous</a>.</p>
       </div>

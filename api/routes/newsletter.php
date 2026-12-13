@@ -20,12 +20,11 @@ const NEWSLETTER_BATCH = 15;
 
 /** Etat d'envoi de l'article, pour l'administration. */
 function newsletter_progress($db, array $article, $send) {
-    $type = $article['type'];
     $remaining = (int) $db->fetchOne(
         "SELECT COUNT(*) AS total FROM newsletter_subscribers s
-         WHERE s.status = 'active' AND s.wants_{$type} = 1
+         WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM newsletter_choices c WHERE c.subscriber_id = s.id AND c.category = ?)
            AND NOT EXISTS (SELECT 1 FROM newsletter_deliveries d WHERE d.send_id = ? AND d.subscriber_id = s.id)",
-        [$send ? $send['id'] : 0]
+        [$article['type'], $send ? $send['id'] : 0]
     )['total'];
     $counts = ['sent' => 0, 'failed' => 0, 'sending' => 0];
     if ($send) {
@@ -53,9 +52,14 @@ $db = Database::getInstance();
 $router->get('\/newsletter', function($params) use ($db) {
     try {
         $subscribers = $db->fetchAll(
-            "SELECT id, email, wants_actualite, wants_tutoriel, status, confirmed_at, unsubscribed_at, created_at
+            "SELECT id, email, status, confirmed_at, unsubscribed_at, created_at
              FROM newsletter_subscribers ORDER BY status = 'active' DESC, created_at DESC"
         );
+        $categories = Blog::categories($db);
+        $choices = [];
+        foreach ($db->fetchAll("SELECT subscriber_id, category FROM newsletter_choices") as $row) {
+            $choices[$row['subscriber_id']][$row['category']] = true;
+        }
         $sends = $db->fetchAll(
             "SELECT n.article_id, n.status, n.finished_at,
                     SUM(d.status = 'sent') AS sent, SUM(d.status <> 'sent') AS failed
@@ -64,6 +68,9 @@ $router->get('\/newsletter', function($params) use ($db) {
         );
         $used = Newsletter::usedToday($db);
     } catch (Exception $e) {
+        if (preg_match('/blog_categories|newsletter_choices/', $e->getMessage())) {
+            Response::error('La newsletter demande le script api/sql/refonte_09_categories.sql', 409);
+        }
         if (strpos($e->getMessage(), 'newsletter_') !== false) {
             Response::error('La newsletter demande le script api/sql/refonte_07_newsletter.sql', 409);
         }
@@ -74,17 +81,22 @@ $router->get('\/newsletter', function($params) use ($db) {
     Response::success([
         'counts' => [
             'active' => count($active),
-            'actualite' => count(array_filter($active, fn($row) => (int) $row['wants_actualite'] === 1)),
-            'tutoriel' => count(array_filter($active, fn($row) => (int) $row['wants_tutoriel'] === 1)),
             'pending' => count(array_filter($subscribers, fn($row) => $row['status'] === 'pending')),
         ],
+        // Combien d'abonnes actifs recoivent chaque categorie
+        'categories' => array_values(array_map(fn($category) => [
+            'slug' => $category['slug'],
+            'plural' => $category['plural'],
+            'subscribers' => count(array_filter($active, fn($row) => isset($choices[$row['id']][$category['slug']]))),
+        ], $categories)),
         'daily_limit' => Newsletter::dailyLimit(),
         'remaining_today' => max(0, Newsletter::dailyLimit() - $used),
         // Le jeton ne sort jamais : il ouvre la desinscription de l'abonne
         'subscribers' => array_map(fn($row) => [
             'id' => (int) $row['id'],
             'email' => $row['email'],
-            'types' => Newsletter::subscriberTypes($row),
+            'categories' => array_values(array_map(fn($category) => $category['plural'],
+                array_filter($categories, fn($category) => isset($choices[$row['id']][$category['slug']])))),
             'status' => $row['status'],
             'since_label' => Blog::frenchDate($row['confirmed_at'] ?: $row['created_at']),
         ], $subscribers),
@@ -108,7 +120,9 @@ $router->delete('\/newsletter\/subscribers/:id', function($params) use ($db) {
 }, ['adminMiddleware']);
 
 $router->post('\/newsletter\/articles/:id/send', function($params) use ($db) {
-    $article = $db->fetchOne("SELECT id, slug, title, type, summary, status, publish_at FROM blog_articles WHERE id = ? LIMIT 1", [(int) $params['id']]);
+    $article = $db->fetchOne("SELECT a.id, a.slug, a.title, a.type, a.summary, a.status, a.publish_at,
+                COALESCE(c.name, 'Article') AS category_name, COALESCE(c.plural, 'Articles') AS category_plural
+         FROM blog_articles a LEFT JOIN blog_categories c ON c.slug = a.type WHERE a.id = ? LIMIT 1", [(int) $params['id']]);
     if (!$article) {
         Response::notFound('Article introuvable');
     }
@@ -128,13 +142,12 @@ $router->post('\/newsletter\/articles/:id/send', function($params) use ($db) {
         Response::success(['limit_reached' => true] + newsletter_progress($db, $article, $send), "Plafond du jour atteint : l'envoi reprendra demain");
     }
 
-    $type = $article['type'];
     $recipients = $db->fetchAll(
         "SELECT s.* FROM newsletter_subscribers s
-         WHERE s.status = 'active' AND s.wants_{$type} = 1
+         WHERE s.status = 'active' AND EXISTS (SELECT 1 FROM newsletter_choices c WHERE c.subscriber_id = s.id AND c.category = ?)
            AND NOT EXISTS (SELECT 1 FROM newsletter_deliveries d WHERE d.send_id = ? AND d.subscriber_id = s.id)
          ORDER BY s.id LIMIT {$allowed}",
-        [$send['id']]
+        [$article['type'], $send['id']]
     );
 
     if ($recipients) {

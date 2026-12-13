@@ -11,7 +11,7 @@
 require_once __DIR__ . '/Slug.php';
 require_once __DIR__ . '/../lib/Parsedown/Parsedown.php';
 
-const BLOG_TYPES = ['actualite' => 'Actualité', 'tutoriel' => 'Tutoriel'];
+const BLOG_CATEGORY_MAX = 60;
 const BLOG_TIMEZONE = 'America/Port-au-Prince';
 const BLOG_TITLE_MAX = 200;
 const BLOG_SUMMARY_MAX = 300;
@@ -148,15 +148,42 @@ class Blog {
         return '/blog/' . rawurlencode($slug);
     }
 
+    // ---------- Categories ----------
+
+    /**
+     * Les categories, dans l'ordre de leur creation : slug => [id, slug, name, plural].
+     * Le slug est la valeur de blog_articles.type ; il ne change jamais.
+     */
+    public static function categories($db) {
+        $rows = $db->fetchAll("SELECT id, slug, name, plural FROM blog_categories ORDER BY id");
+        return array_column($rows, null, 'slug');
+    }
+
+    /** Controle la saisie d'une categorie. Rend [[name, plural], null] ou [null, message]. */
+    public static function validateCategory(array $body) {
+        $text = fn($value) => is_string($value) ? trim((string) preg_replace('/[\s\p{Cc}]+/u', ' ', $value)) : '';
+        $name = $text($body['name'] ?? '');
+        $plural = $text($body['plural'] ?? '');
+        if ($name === '' || text_slug($name) === '') {
+            return [null, 'Donne un nom à la catégorie'];
+        }
+        if (mb_strlen($name) > BLOG_CATEGORY_MAX || mb_strlen($plural) > BLOG_CATEGORY_MAX) {
+            return [null, 'Le nom dépasse ' . BLOG_CATEGORY_MAX . ' caractères'];
+        }
+        return [['name' => $name, 'plural' => $plural === '' ? $name : $plural], null];
+    }
+
     // ---------- Lecture publique ----------
 
     const PUBLIC_COLUMNS = "a.id, a.slug, a.title, a.type, a.summary, a.cover_url, a.content, a.publish_at,
         COALESCE(u.full_name, a.author_name) AS author_name,
-        p.slug AS project_slug, p.name AS project_name";
+        p.slug AS project_slug, p.name AS project_name,
+        c.name AS category_name, c.plural AS category_plural";
 
     const PUBLIC_JOINS = "FROM blog_articles a
         LEFT JOIN users u ON u.id = a.author_id
-        LEFT JOIN projects p ON p.id = a.project_id AND p.status = 'published'";
+        LEFT JOIN projects p ON p.id = a.project_id AND p.status = 'published'
+        LEFT JOIN blog_categories c ON c.slug = a.type";
 
     /**
      * Articles visibles, du plus recent au plus ancien.
@@ -194,7 +221,7 @@ class Blog {
     private static function visibleWhere(array $filters) {
         $where = "a.status = 'published' AND a.publish_at <= ?";
         $params = [self::now()];
-        if (!empty($filters['type']) && isset(BLOG_TYPES[$filters['type']])) {
+        if (!empty($filters['type']) && is_string($filters['type'])) {
             $where .= " AND a.type = ?";
             $params[] = $filters['type'];
         }
@@ -212,7 +239,8 @@ class Blog {
             'url' => self::articleUrl($row['slug']),
             'title' => $row['title'],
             'type' => $row['type'],
-            'type_label' => BLOG_TYPES[$row['type']] ?? 'Actualité',
+            'type_label' => $row['category_name'] ?? 'Article',
+            'type_plural' => $row['category_plural'] ?? 'Articles',
             'summary' => $row['summary'],
             'cover_url' => $row['cover_url'],
             'publish_at' => $row['publish_at'],

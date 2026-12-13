@@ -46,14 +46,20 @@ function newsletter_button_form($action, $token, $label, $extra = '', $style = '
         . '<button type="submit" class="btn ' . $style . '">' . blog_e($label) . '</button></form>';
 }
 
-function newsletter_type_choices(array $checked) {
+function newsletter_category_choices(array $categories, array $checked) {
     $html = '<fieldset class="field"><legend>Je souhaite recevoir</legend><div class="choices">';
-    foreach (BLOG_TYPES as $type => $label) {
-        $html .= '<label><input type="checkbox" name="' . blog_e($type) . '" value="1"' . (in_array($type, $checked, true) ? ' checked' : '') . '> Les ' . blog_e(mb_strtolower($label)) . 's</label>';
+    foreach ($categories as $slug => $category) {
+        $html .= '<label><input type="checkbox" name="categories[]" value="' . blog_e($slug) . '"' . (in_array($slug, $checked, true) ? ' checked' : '') . '> ' . blog_e($category['plural']) . '</label>';
     }
-    return $html . '</div></fieldset>';
+    return $html . '</div><p>En gardant tout coché, vous recevrez aussi les catégories à venir.</p></fieldset>';
 }
 
+try {
+    $categories = Blog::categories($db);
+} catch (Exception $e) {
+    error_log('newsletter : ' . $e->getMessage());
+    newsletter_page('Newsletter indisponible', 'Réessayez dans un instant.', '', 503);
+}
 $unknown = fn() => newsletter_page('Lien invalide', "Ce lien n'est plus valable. Pour vous abonner à nouveau, utilisez le formulaire du blog.", '', 404);
 
 // ---------- Inscription ----------
@@ -64,18 +70,18 @@ if ($method === 'POST' && $action === 'subscribe') {
         newsletter_page('Vérifiez votre boîte e-mail', 'Un lien de confirmation vous a été envoyé.');
     }
     $email = Newsletter::normalizeEmail($_POST['email'] ?? '');
-    $types = Newsletter::types($_POST);
+    $picked = Newsletter::picked($_POST, $categories);
     if (!$email) {
         newsletter_page('Adresse invalide', "Cette adresse e-mail n'est pas valide. Revenez en arrière pour la corriger.", '', 400);
     }
-    if (!$types) {
-        newsletter_page('Aucun choix', 'Cochez au moins un type d\'articles : actualités ou tutoriels.', '', 400);
+    if (!$picked) {
+        newsletter_page('Aucun choix', 'Cochez au moins une catégorie d\'articles.', '', 400);
     }
     if (rate_limited($db, 'newsletter', NEWSLETTER_MAX_PER_HOUR, 3600)) {
         newsletter_page('Trop de demandes', 'Réessayez dans une heure.', '', 429);
     }
     try {
-        Newsletter::subscribe($db, $email, $types);
+        Newsletter::subscribe($db, $email, $picked);
     } catch (Exception $e) {
         error_log('newsletter subscribe : ' . $e->getMessage());
         newsletter_page('Inscription impossible', "L'inscription n'a pas pu être enregistrée. Réessayez dans un instant.", '', 503);
@@ -90,18 +96,19 @@ $subscriber = Newsletter::findByToken($db, $token);
 if (!$subscriber) {
     $unknown();
 }
+$current = Newsletter::choices($db, $subscriber['id']);
 
 if ($action === 'confirm') {
     if ($method === 'POST') {
         if (!Newsletter::confirm($db, $token)) {
             newsletter_page('Lien expiré', 'Ce lien de confirmation a expiré. Inscrivez-vous à nouveau depuis le blog.', '', 410);
         }
-        newsletter_page('Abonnement confirmé', 'Merci. Vous recevrez les ' . Newsletter::typesLabel(Newsletter::subscriberTypes($subscriber)) . ' du DevDynamics Blog par e-mail.');
+        newsletter_page('Abonnement confirmé', 'Merci. Vous recevrez par e-mail les nouveaux articles du DevDynamics Blog : ' . Newsletter::labels($current, $categories) . '.');
     }
     if ($subscriber['status'] === 'active') {
         newsletter_page('Abonnement déjà confirmé', 'Votre abonnement est actif.');
     }
-    newsletter_page('Confirmer votre abonnement', 'Un dernier clic pour recevoir les ' . Newsletter::typesLabel(Newsletter::subscriberTypes($subscriber)) . ' du DevDynamics Blog.',
+    newsletter_page('Confirmer votre abonnement', 'Un dernier clic pour recevoir les nouveaux articles du DevDynamics Blog : ' . Newsletter::labels($current, $categories) . '.',
         newsletter_button_form('confirm', $token, 'Confirmer mon abonnement'));
 }
 
@@ -123,15 +130,15 @@ if ($action === 'unsubscribe') {
 }
 
 if ($action === 'preferences' && $method === 'POST') {
-    $types = Newsletter::types($_POST);
-    if (!$types) {
-        newsletter_page('Aucun choix', 'Cochez au moins un type d\'articles, ou désabonnez-vous.',
+    $picked = Newsletter::picked($_POST, $categories);
+    if (!$picked) {
+        newsletter_page('Aucun choix', 'Cochez au moins une catégorie, ou désabonnez-vous.',
             newsletter_button_form('unsubscribe', $token, 'Me désabonner'), 400);
     }
-    if (!Newsletter::updateTypes($db, $token, $types)) {
+    if (!Newsletter::updateChoices($db, $token, $picked)) {
         $unknown();
     }
-    newsletter_page('Choix enregistrés', 'Vous recevrez désormais les ' . Newsletter::typesLabel($types) . ' du DevDynamics Blog.');
+    newsletter_page('Choix enregistrés', 'Vous recevrez désormais : ' . Newsletter::labels($picked, $categories) . '.');
 }
 
 // Sans action : gerer son abonnement
@@ -139,6 +146,6 @@ if ($subscriber['status'] !== 'active') {
     newsletter_page('Abonnement inactif', "Cette adresse n'est pas abonnée. Pour vous abonner, utilisez le formulaire du blog.");
 }
 newsletter_page('Votre abonnement', 'Choisissez ce que vous recevez du DevDynamics Blog.',
-    newsletter_button_form('preferences', $token, 'Enregistrer mes choix', newsletter_type_choices(Newsletter::subscriberTypes($subscriber)))
+    newsletter_button_form('preferences', $token, 'Enregistrer mes choix', newsletter_category_choices($categories, $current))
     . '<p class="newsletter-leave">Vous ne souhaitez plus rien recevoir ?</p>'
     . newsletter_button_form('unsubscribe', $token, 'Me désabonner', '', 'btn-outline'));
