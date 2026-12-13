@@ -89,6 +89,7 @@ function switchPage(page) {
 // ---------- Tableau de bord ----------
 
 async function loadDashboard() {
+  loadAudience();
   const container = document.getElementById('dashboard-stats');
   const tiles = [
     ['messages_new', 'Messages non lus', 'contact'],
@@ -107,6 +108,24 @@ async function loadDashboard() {
         <span class="stat-value">${data[key] === null ? '-' : Number(data[key])}</span>
         <span class="stat-label">${label}</span>
       </button>`).join('');
+  } catch (error) {
+    container.textContent = error.message || 'Lecture impossible. Recharge la page.';
+  }
+}
+
+async function loadAudience() {
+  const container = document.getElementById('dashboard-audience');
+  try {
+    const { data } = await api.request('/admin/audience');
+    container.innerHTML = `
+      <table>
+        <caption class="audience-caption">${Number(data.week)} page(s) vue(s) sur 7 jours, ${Number(data.month)} sur 30 jours</caption>
+        <thead><tr><th>Pages les plus vues sur 30 jours</th><th>Vues</th></tr></thead>
+        <tbody>${data.pages.map(page => `
+          <tr><td><a href="..${escapeHtml(page.path)}" target="_blank" rel="noopener">${escapeHtml(page.path)}</a></td><td>${Number(page.views)}</td></tr>`).join('')
+          || '<tr><td colspan="2">Aucune visite comptée pour le moment.</td></tr>'}
+        </tbody>
+      </table>`;
   } catch (error) {
     container.textContent = error.message || 'Lecture impossible. Recharge la page.';
   }

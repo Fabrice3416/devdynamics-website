@@ -114,7 +114,7 @@ async function loadProjectDetail() {
     container.innerHTML = `
       <div class="detail-grid fade-in">
         <div class="reading">
-          ${project.image_url ? `<img class="detail-image" src="../${escapeHtml(project.image_url)}" alt="">` : ''}
+          ${project.image_url ? `<img class="detail-image" src="../${escapeHtml(project.image_url)}" alt="Illustration du projet ${escapeHtml(project.name)}">` : ''}
           ${(project.description || '').split(/\n{2,}/).filter(Boolean).map(text => `<p>${escapeHtml(text)}</p>`).join('')}
           ${project.external_url ? `<a class="btn btn-outline" href="${escapeHtml(project.external_url)}" target="_blank" rel="noopener">Visiter le site <i class="ti ti-external-link" aria-hidden="true"></i></a>` : ''}
         </div>

@@ -13,6 +13,8 @@ require_once __DIR__ . '/../utils/Mailer.php';
 require_once __DIR__ . '/../utils/Blog.php';
 
 const PASSWORD_MIN_LENGTH = 10;
+const LOGIN_MAX_ATTEMPTS = 20;
+const LOGIN_WINDOW_SECONDS = 900;
 // Le lien envoye par e-mail ne vaut qu'une heure, et une seule fois (CDC 18.7)
 const PASSWORD_RESET_SECONDS = 3600;
 
@@ -37,6 +39,11 @@ $router->post('\/auth/login', function($params) use ($db) {
     // Validate input
     if (empty($body['email']) || empty($body['password'])) {
         Response::error('Email and password are required', 400);
+    }
+    // Compte avant la verification : sinon un robot pourrait essayer des mots
+    // de passe sans fin et reconnaitre le bon a la reponse.
+    if (rate_limited($db, 'login', LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS)) {
+        Response::error('Trop d\'essais de connexion. Réessaie dans 15 minutes.', 429);
     }
 
     try {

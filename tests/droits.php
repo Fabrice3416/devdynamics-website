@@ -39,7 +39,7 @@ $PUBLIC = [
     'POST /contact', 'GET /organization',
     'GET /projects', 'GET /projects/:slug',
     'GET /partners',
-    'GET /blog/posts',
+    'GET /blog/posts', 'POST /audience',
     'POST /attendance',
     'GET /project-testimonials/collect/:slug', 'POST /project-testimonials/collect/:slug',
     'GET /project-testimonials/featured', 'GET /project-testimonials/project/:slug',

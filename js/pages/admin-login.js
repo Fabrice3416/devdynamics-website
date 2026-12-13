@@ -48,6 +48,6 @@ async function handleLogin(e) {
       }, 1000);
     }
   } catch (error) {
-    showNotification(error.status === 403 ? error.message : 'Email ou mot de passe incorrect', 'error');
+    showNotification([403, 429].includes(error.status) ? error.message : 'Email ou mot de passe incorrect', 'error');
   }
 }

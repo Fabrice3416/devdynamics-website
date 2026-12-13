@@ -37,7 +37,7 @@ function blog_page_start(array $page) {
     $v = blog_asset_version();
     $title = $page['title'];
     $description = $page['description'] ?? 'Les nouvelles des projets de DevDynamics et des articles techniques.';
-    $image = $site . '/' . ltrim($page['image'] ?? 'assets/images/logo_6.png', '/');
+    $image = $site . '/' . ltrim($page['image'] ?? 'assets/images/partage.png', '/');
     $canonical = isset($page['canonical']) ? $site . $page['canonical'] : null;
 
     header('Content-Type: text/html; charset=utf-8');
@@ -60,7 +60,7 @@ function blog_page_start(array $page) {
         echo '  <meta property="article:published_time" content="' . blog_e(gmdate('c', strtotime($page['published'] . ' UTC'))) . "\">\n";
     }
     echo '  <meta name="twitter:card" content="summary_large_image">' . "\n";
-    echo "  <link rel=\"icon\" type=\"image/jpeg\" href=\"/assets/images/new_icon_2.jpg\">\n";
+    echo "  <link rel=\"icon\" type=\"image/png\" href=\"/assets/images/favicon.png\">\n  <link rel=\"apple-touch-icon\" href=\"/assets/images/apple-touch-icon.png\">\n";
     echo "  <link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css\">\n";
     echo "  <link rel=\"stylesheet\" href=\"/css/site.css?v={$v}\">\n";
     echo "  <script>document.documentElement.classList.add('js');</script>\n";

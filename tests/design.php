@@ -18,7 +18,7 @@ $check = function ($label, $ok, $detail = '') use (&$failures) {
 // Pages du nouveau site. A etendre a chaque phase.
 $pages = array_map(fn($p) => "{$ROOT}/{$p}", [
     'index.html', 'pages/a-propos.html', 'pages/essor.html', 'pages/soutenir.html',
-    'pages/contact.html', 'pages/confidentialite.html', 'pages/realisations.html', 'pages/realisation.html', 'pages/formulaire.html', 'pages/partenaires.html', 'pages/temoignage.html', 'pages/mot-de-passe.html',
+    'pages/contact.html', 'pages/confidentialite.html', 'pages/realisations.html', 'pages/realisation.html', 'pages/formulaire.html', 'pages/partenaires.html', 'pages/temoignage.html', 'pages/mot-de-passe.html', 'pages/conditions.html', '404.html',
 ]);
 // Liens du menu vers des pages des phases suivantes. A vider avant la bascule.
 $aVenir = [];
@@ -109,9 +109,35 @@ foreach ($pages as $page) {
         $chemin = preg_replace('/\?.*$/', '', $lien);
         if (in_array(basename($chemin), $aVenir, true)) continue;
         // Un dossier (blog/) sert son index.php
-        $cible = dirname($page) . '/' . $chemin . (str_ends_with($chemin, '/') ? 'index.php' : '');
+        $cible = ($chemin[0] === '/' ? $ROOT : dirname($page)) . '/' . ltrim($chemin, '/') . (str_ends_with($chemin, '/') ? 'index.php' : '');
         $check("{$nom} : lien {$chemin}", is_file($cible));
     }
+}
+
+// Apercu au partage, adresse de reference et appel a l'action
+foreach ($pages as $page) {
+    $nom = basename($page);
+    $html = file_get_contents($page);
+    if (in_array($nom, ['404.html', 'mot-de-passe.html'], true)) continue;
+    $check("{$nom} : aperçu au partage", str_contains($html, 'property="og:title"') && str_contains($html, 'assets/images/partage.png"'));
+    if (!str_contains($html, 'noindex') && $nom !== 'realisation.html') {
+        $check("{$nom} : adresse de référence", substr_count($html, 'rel="canonical"') === 1);
+        $check("{$nom} : figure au plan du site", $nom === 'index.html' || str_contains(file_get_contents("{$ROOT}/sitemap.php"), "/pages/{$nom}"));
+    }
+}
+foreach (['index', 'a-propos', 'realisations', 'realisation', 'essor', 'partenaires', 'contact', 'soutenir'] as $nom) {
+    $html = file_get_contents($nom === 'index' ? "{$ROOT}/index.html" : "{$ROOT}/pages/{$nom}.html");
+    preg_match('#<main.*</main>#s', $html, $main);
+    $check("{$nom} : un appel à l'action", str_contains($main[0], 'class="btn'));
+}
+[$largeur, $hauteur] = getimagesize("{$ROOT}/assets/images/partage.png");
+$check('image de partage en 1200 x 630', $largeur === 1200 && $hauteur === 630);
+$check('favicon léger', filesize("{$ROOT}/favicon.ico") < 10000 && filesize("{$ROOT}/assets/images/favicon.png") < 10000);
+foreach (glob("{$ROOT}/{index.html,404.html,pages/*.html,js/pages/*.js,blog/*.php,api/utils/BlogLayout.php}", GLOB_BRACE) as $fichier) {
+    $code = preg_replace('/<\?=.*?\?>/s', '', file_get_contents($fichier));
+    preg_match_all('/<img\b[^>]*>/', $code, $images);
+    $sans = array_filter($images[0], fn($img) => !str_contains($img, 'alt='));
+    $check(basename($fichier) . ' : images avec texte alternatif', !$sans, implode(' ', $sans));
 }
 
 foreach (['formulaire', 'temoignage'] as $page) {
@@ -120,6 +146,8 @@ foreach (['formulaire', 'temoignage'] as $page) {
 
 // Les redirections des anciennes adresses visent des pages qui existent, jamais une page gardee
 $htaccess = file_get_contents("{$ROOT}/.htaccess");
+$check('page 404 du site branchée', str_contains($htaccess, 'ErrorDocument 404 /404.html'));
+$check('HTTPS mémorisé par le navigateur', str_contains($htaccess, 'Strict-Transport-Security'));
 preg_match_all('#RedirectMatch 301 \S+ /(\S+)#', $htaccess, $cibles);
 foreach (array_unique($cibles[1]) as $cible) {
     $check("redirection vers {$cible}", is_file("{$ROOT}/{$cible}" . (str_ends_with($cible, '/') ? 'index.php' : '')));

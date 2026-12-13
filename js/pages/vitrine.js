@@ -196,7 +196,7 @@ window.addEventListener('organization-loaded', ({ detail: organization }) => {
     founders.innerHTML = organization.founders.map(founder => `
       <article class="card person fade-in">
         ${founder.image_url
-          ? `<img class="person-photo" src="../${escapeHtml(founder.image_url)}" alt="">`
+          ? `<img class="person-photo" src="../${escapeHtml(founder.image_url)}" alt="Photo de ${escapeHtml(founder.name)}" loading="lazy">`
           : '<span class="icon-badge"><i class="ti ti-user" aria-hidden="true"></i></span>'}
         <h3>${escapeHtml(founder.name)}</h3>
         <p>${escapeHtml(founder.role)}</p>

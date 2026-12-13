@@ -20,3 +20,19 @@
     RewriteRule ^blog/([a-z0-9-]+)/?$ blog/article.php?slug=$1 [L,QSA]
     RewriteRule ^sitemap\.xml$ sitemap.php [L]
 </IfModule>
+
+# Page introuvable aux couleurs du site
+ErrorDocument 404 /404.html
+
+<IfModule mod_headers.c>
+    # Le site ne s'ouvre qu'en HTTPS : le navigateur s'en souvient un an
+    Header always set Strict-Transport-Security "max-age=31536000"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Notes et exports de base : rien a servir sur le web
+<FilesMatch "\.(md|sql)$">
+    Require all denied
+</FilesMatch>

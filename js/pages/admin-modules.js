@@ -6,9 +6,30 @@
  * Envoie une image. Pas de Content-Type ici : le navigateur doit poser
  * lui-même la frontière du multipart.
  */
+/**
+ * Réduit une image avant l'envoi : 1600 px au plus, en WebP. Une photo de
+ * téléphone de 5 Mo tombe ainsi à quelques centaines de Ko, et les pages
+ * restent rapides. Si la réduction échoue ou n'apporte rien, l'original part.
+ */
+async function shrinkImage(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.82));
+    return blob && blob.size < file.size ? blob : file;
+  } catch (error) {
+    return file;
+  }
+}
+
 async function uploadAdminImage(file) {
+  const image = await shrinkImage(file);
   const body = new FormData();
-  body.append('file', file);
+  body.append('file', image, image === file ? file.name : 'image.webp');
   const response = await fetch(`${API_BASE_URL}/uploads`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${api.token}` },

@@ -14,7 +14,7 @@ require_once __DIR__ . '/api/utils/Blog.php';
 $site = Blog::siteUrl();
 $urls = [];
 foreach (['/', '/pages/a-propos.html', '/pages/realisations.html', '/pages/essor.html', '/pages/partenaires.html',
-          '/pages/soutenir.html', '/pages/contact.html', '/pages/confidentialite.html', '/blog/'] as $path) {
+          '/pages/soutenir.html', '/pages/contact.html', '/pages/confidentialite.html', '/pages/conditions.html', '/blog/'] as $path) {
     $urls[] = [$site . $path, null];
 }
 

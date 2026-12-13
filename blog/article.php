@@ -69,7 +69,7 @@ blog_page_start([
       <div class="section">
         <div class="container reading">
 <?php if ($post['cover_url']): ?>
-          <img class="article-cover" src="/<?= blog_e($post['cover_url']) ?>" alt="">
+          <img class="article-cover" src="/<?= blog_e($post['cover_url']) ?>" alt="Illustration de l'article : <?= blog_e($post['title']) ?>">
 <?php endif; ?>
           <div class="prose">
 <?= $body ?>

@@ -42,6 +42,7 @@ require_once __DIR__ . '/routes/partners.php';
 require_once __DIR__ . '/routes/project-testimonials.php';
 require_once __DIR__ . '/routes/blog.php';
 require_once __DIR__ . '/routes/newsletter.php';
+require_once __DIR__ . '/routes/audience.php';
 
 // Initialize Router
 $router = Router::getInstance();

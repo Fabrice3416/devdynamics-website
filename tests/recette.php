@@ -652,6 +652,27 @@ for ($i = 0; $i < 6; $i++) {
 }
 check('limite d\'inscriptions par heure', $limited['status'] === 429, $limited['status']);
 
+section('Audience');
+foreach (['/', '/index.html', '/blog', '/pages/contact.html'] as $path) req('POST', '/audience', ['path' => $path]);
+req('POST', '/audience', ['path' => '/pages/realisation.html', 'project' => 'zonpam']);
+foreach (['/pages/invente.html', '/pages/realisation.html', '/blog/article-absent', '/pages/admin-dashboard.html', ['x']] as $path) {
+    status_is('page inconnue : réponse sans erreur', req('POST', '/audience', ['path' => $path, 'project' => 'absent']), 200);
+}
+$audience = data(req('GET', '/admin/audience', null, $token));
+$views = array_column($audience['pages'], 'views', 'path');
+check('accueil compté deux fois, une seule ligne', ($views['/'] ?? 0) === 2, $audience);
+check('projet et blog comptés', ($views['/pages/realisation.html?p=zonpam'] ?? 0) === 1 && ($views['/blog/'] ?? 0) === 1, $audience);
+check('seules les pages réelles comptent', count($views) === 4 && $audience['week'] === 5 && $audience['month'] === 5, $audience);
+
+section('Connexion : essais limités');
+$last = null;
+for ($i = 0; $i < 22; $i++) {
+    $last = req('POST', '/auth/login', ['email' => $email, 'password' => 'faux']);
+    if ($last['status'] === 429) break;
+}
+status_is('essais répétés bloqués', $last, 429);
+status_is('même le bon mot de passe attend', req('POST', '/auth/login', ['email' => $email, 'password' => $password]), 429);
+
 section('Fuites');
 check("l'empreinte d'appareil n'apparaît dans aucune réponse", !str_contains($allRaw, 'device_hash') && !str_contains($allRaw, hash('sha256', 'x')) && !str_contains($allRaw, $token1));
 check('aucun détail SQL exposé au public', !preg_match('/SQLSTATE/', implode("\n", [req('POST', '/contact', [])['raw'], req('GET', '/projects/%00')['raw']])));

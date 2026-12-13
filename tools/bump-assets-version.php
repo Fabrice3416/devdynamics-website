@@ -21,7 +21,7 @@ $verifierSeulement = in_array('--check', $argv, true);
 // Les pages qui referencent des fichiers locaux
 $pages = array_merge(
     glob($racine . '/pages/*.html') ?: [],
-    file_exists($racine . '/index.html') ? [$racine . '/index.html'] : []
+    array_filter([$racine . '/index.html', $racine . '/404.html'], 'file_exists')
 );
 
 if (!$pages) {

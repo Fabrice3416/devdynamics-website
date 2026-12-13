@@ -146,3 +146,25 @@ if (contactForm) {
     }
   });
 }
+
+// ---------- Audience ----------
+
+// Une page vue, sans cookie ni identifiant. Les visites d'un compte connecté à
+// l'administration ne comptent pas.
+(function () {
+  try {
+    if (localStorage.getItem('auth_token')) return;
+  } catch (error) {
+    // Stockage bloqué : le visiteur n'a de toute façon pas de session
+  }
+  const base = document.querySelector('script[src*="js/site.js"]').src.split('js/site.js')[0];
+  fetch(new URL('api/audience', base), {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      path: window.location.pathname,
+      project: new URLSearchParams(window.location.search).get('p')
+    })
+  }).catch(() => {});
+})();
