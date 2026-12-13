@@ -61,7 +61,7 @@ function blog_page_start(array $page) {
     }
     echo '  <meta name="twitter:card" content="summary_large_image">' . "\n";
     echo "  <link rel=\"icon\" type=\"image/png\" href=\"/assets/images/favicon.png\">\n  <link rel=\"apple-touch-icon\" href=\"/assets/images/apple-touch-icon.png\">\n";
-    echo "  <link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.49.0/dist/tabler-icons.min.css\">\n";
+    echo "  <link rel=\"stylesheet\" href=\"/css/icons.css?v={$v}\">\n";
     echo "  <link rel=\"stylesheet\" href=\"/css/site.css?v={$v}\">\n";
     echo "  <script>document.documentElement.classList.add('js');</script>\n";
     echo "</head>\n<body>\n  " . blog_layout_part('header') . "\n\n  <main id=\"contenu\">\n";

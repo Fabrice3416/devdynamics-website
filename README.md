@@ -18,6 +18,7 @@ Un `git push` sur `main` déploie automatiquement.
 
 ```bash
 php tools/build-layout.php          # recopie en-tête et pied de page
+python3 tools/build-icons.py DOSSIER # seulement si une nouvelle icône est utilisée
 php tools/bump-assets-version.php   # force le rechargement : le cache des fichiers dure 7 jours
 for t in design droits blog newsletter projects forms modules presence auth; do php tests/$t.php; done
 ```

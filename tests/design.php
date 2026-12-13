@@ -100,7 +100,7 @@ foreach ($pages as $page) {
     $html = file_get_contents($page);
     $check("{$nom} : une seule balise h1", substr_count($html, '<h1') === 1);
     $check("{$nom} : viewport et description", str_contains($html, 'name="viewport"') && str_contains($html, 'name="description"'));
-    $check("{$nom} : icones a version fixe", str_contains($html, 'icons-webfont@3.49.0/dist/tabler-icons.min.css'));
+    $check("{$nom} : icones servies par le site", preg_match('#css/icons\.css\?v=\d+#', $html) && !str_contains($html, 'cdn.jsdelivr.net'));
     $check("{$nom} : aucune mention retiree", !preg_match('/sponsor|programmes?\b|\bcours\b|K[eè]sKl[eè]|Bous[oò]l|Koul[eè]|500 [ée]tudiants/iu', strip_tags($html)));
 
     preg_match_all('/(?:href|src)="([^"#]+)"/', $html, $liens);
@@ -139,6 +139,18 @@ foreach (glob("{$ROOT}/{index.html,404.html,pages/*.html,js/pages/*.js,blog/*.ph
     $sans = array_filter($images[0], fn($img) => !str_contains($img, 'alt='));
     $check(basename($fichier) . ' : images avec texte alternatif', !$sans, implode(' ', $sans));
 }
+
+// La police ne contient que les icones utilisees : une nouvelle demande tools/build-icons.py
+$iconsCss = file_get_contents("{$ROOT}/css/icons.css");
+$manquantes = [];
+foreach (glob("{$ROOT}/{*.html,pages/*.html,js/*.js,js/pages/*.js,blog/*.php,api/utils/BlogLayout.php,tools/layout/*.html}", GLOB_BRACE) as $fichier) {
+    preg_match_all('/\bti-[a-z0-9-]+/', file_get_contents($fichier), $icones);
+    foreach ($icones[0] as $icone) {
+        if (!str_contains($iconsCss, ".{$icone}:before")) $manquantes[$icone] = basename($fichier);
+    }
+}
+$check('toutes les icones utilisees sont dans la police', !$manquantes, json_encode($manquantes));
+$check('police d\'icones legere', filesize("{$ROOT}/assets/fonts/icones.woff2") < 40000);
 
 foreach (['formulaire', 'temoignage'] as $page) {
     $check("{$page}.html : non indexee", str_contains(file_get_contents("{$ROOT}/pages/{$page}.html"), 'noindex'));
